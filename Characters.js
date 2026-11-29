@@ -14,6 +14,19 @@ import { createWearablePants } from './UnifiedVerletPants.js';
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const damp = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
+const CLOTH_STEP_INTERVAL = 1 / 60;
+
+function beginClothStep(solver, dt) {
+  if (solver.init) {
+    solver._stepAccumulator += dt;
+    if (solver._stepAccumulator < CLOTH_STEP_INTERVAL) return null;
+    dt = solver._stepAccumulator;
+    solver._stepAccumulator = 0;
+  } else {
+    solver._stepAccumulator = 0;
+  }
+  return dt;
+}
 
 // Damped spring for hit reactions / landing.
 // zeta >= 1 (critical damping) => the body returns to rest WITHOUT overshooting, so there is no "bounce back".
@@ -437,6 +450,9 @@ class VerletClothSheet {
     this._prevAnchorInverse = new THREE.Matrix4();
     this._anchorDelta = new THREE.Matrix4();
     this._anchorFrameReady = false;
+    this._stepAccumulator = 0;
+    this._rootInverse = new THREE.Matrix4();
+    this._syncLocal = V3();
     this.init = false;
     this.time = Math.random() * 10;
 
@@ -577,6 +593,9 @@ class VerletClothSheet {
   }
 
   step(dt, collisionSpheres = [], floorY = 0) {
+    const accumulatedDt = beginClothStep(this, dt);
+    if (accumulatedDt === null) return false;
+    dt = accumulatedDt;
     collisionSpheres = this._filterSpheres(collisionSpheres);
     this.anchorBone.updateWorldMatrix(true, false);
     const anchorWorld = this.anchorBone.matrixWorld;
@@ -668,7 +687,7 @@ class VerletClothSheet {
     };
 
     const maxC = this.closedLoop ? cols : cols - 1;
-    const pushOutCollisions = () => {
+    const pushOutCollisions = (includeMidpoints = true) => {
       const n = this.pts.length;
       for (let i = cols; i < n; i++) {
         const p = this.pts[i];
@@ -681,6 +700,7 @@ class VerletClothSheet {
           this.old[i].z += (p.z - this.old[i].z) * 0.25;
         }
       }
+      if (!includeMidpoints) return;
       for (let r = 0; r < this.rows - 1; r++) {
         for (let c = 0; c < cols; c++) pushMid(r * cols + c, (r + 1) * cols + c, -1, -1);
       }
@@ -715,7 +735,7 @@ class VerletClothSheet {
       pushOutCollisions();
       for (let i = 0; i < this.pts.length; i++) this.old[i].copy(this.pts[i]);
       this.init = true;
-      return;
+      return true;
     }
 
     const sub = 3;
@@ -804,20 +824,23 @@ class VerletClothSheet {
             pb.set(pb.x - dx * hd, pb.y - dy * hd, pb.z - dz * hd);
           }
         }
-        // collisions run on every other iteration and always last, so the body always wins over the springs
-        if (it & 1) pushOutCollisions();
+        if (it & 1) pushOutCollisions(it === iters - 1);
       }
     }
     this._rememberSpheres(collisionSpheres);
+    return true;
   }
 
   syncVisuals() {
-    this.root.updateMatrixWorld(true);
-    const loc = V3();
+    const invRoot = this._rootInverse.copy(this.root.matrixWorld).invert();
+    const loc = this._syncLocal;
+    const arr = this.posAttr.array;
     for (let i = 0; i < this.pts.length; i++) {
-      loc.copy(this.pts[i]);
-      this.root.worldToLocal(loc);
-      this.posAttr.setXYZ(i, loc.x, loc.y, loc.z);
+      loc.copy(this.pts[i]).applyMatrix4(invRoot);
+      const offset = i * 3;
+      arr[offset] = loc.x;
+      arr[offset + 1] = loc.y;
+      arr[offset + 2] = loc.z;
     }
     this.posAttr.needsUpdate = true;
     this.geo.computeVertexNormals();
@@ -841,9 +864,15 @@ class VerletStrand {
     this.boxy = Array.isArray(first) && first.length === 3;                       // armour plates (box segments)
     this.margin = this.boxy ? 0.5 * Math.min(first[0], first[2]) + 0.01 : 0;      // half plate thickness + gap
     this.init = false;
+    this._stepAccumulator = 0;
     this._prevAnchorInverse = new THREE.Matrix4();
     this._anchorDelta = new THREE.Matrix4();
     this._anchorFrameReady = false;
+    this._rootInverse = new THREE.Matrix4();
+    this._syncA = V3();
+    this._syncB = V3();
+    this._syncD = V3();
+    this._syncYAxis = V3(0, 1, 0);
 
     for (let i = 0; i < segmentCount; i++) {
       const spec = radii[i];
@@ -864,6 +893,9 @@ class VerletStrand {
   }
 
   step(dt, collisionSpheres = [], floorY = 0) {
+    const accumulatedDt = beginClothStep(this, dt);
+    if (accumulatedDt === null) return false;
+    dt = accumulatedDt;
     this.anchorBone.updateWorldMatrix(true, false);
     const anchorWorld = this.anchorBone.matrixWorld;
     if (this.init && this._anchorFrameReady) {
@@ -890,7 +922,7 @@ class VerletStrand {
         this.old[i].copy(this.pts[i]);
       }
       this.init = true;
-      return;
+      return true;
     }
 
     const sub = 2;
@@ -948,14 +980,15 @@ class VerletStrand {
         }
       }
     }
+    return true;
   }
 
   syncVisuals() {
-    this.root.updateMatrixWorld(true);
-    const a = V3(), b = V3(), d = V3(), yAxis = V3(0, 1, 0);
+    const invRoot = this._rootInverse.copy(this.root.matrixWorld).invert();
+    const a = this._syncA, b = this._syncB, d = this._syncD, yAxis = this._syncYAxis;
     for (let i = 0; i < this.count; i++) {
-      a.copy(this.pts[i]); b.copy(this.pts[i + 1]);
-      this.root.worldToLocal(a); this.root.worldToLocal(b);
+      a.copy(this.pts[i]).applyMatrix4(invRoot);
+      b.copy(this.pts[i + 1]).applyMatrix4(invRoot);
       const m = this.meshes[i];
       m.position.copy(a).lerp(b, 0.5);
       d.subVectors(b, a);
@@ -2376,14 +2409,15 @@ function solveRagdollSelfCollision(rg) {
 
 export function stepCharacterRagdoll(rg, dt, colliders = [], floorY = 0) {
   if (!rg) return;
-  const safeDt = Math.max(0.001, Math.min(0.033, dt));
+  const safeDt = Math.max(0.001, Math.min(0.1, dt));
   // A new impulse (bullet / explosion) wakes a corpse that has gone to sleep
   for (const p of rg.pts) {
     if (p.imp.lengthSq() > 0) { rg.sleeping = false; rg.restTime = 0; break; }
   }
-  const sub = rg.sleeping ? 0 : 3;       // 3 sub-steps (was 2): rigid joints stay stable at impact speed
-  const h = safeDt / 3;
-  const maxStep = 0.16;                  // max travel per sub-step (anti tunnelling at high fall speed)
+  const subN = Math.min(6, Math.max(3, Math.ceil(safeDt / 0.0125)));
+  const sub = rg.sleeping ? 0 : subN;
+  const h = safeDt / subN;
+  const maxStep = 0.16 * (h / 0.011);    // max travel per sub-step scales with the timestep
   const gStep = 11.5 * h * h;
   const airDamp = Math.exp(-DEATH_PHYSICS.airDrag * h);     // light air drag: momentum survives the fall (was 2.2 = bled it all off)
   const groundFric = 1 - Math.exp(-DEATH_PHYSICS.groundFriction * h); // ground friction, applied ONCE per sub-step (see below)
@@ -2768,10 +2802,12 @@ export function stepCharacterRagdoll(rg, dt, colliders = [], floorY = 0) {
       const fy = typeof floorY === 'function' ? floorY(x, z) : floorY;
       return Number.isFinite(fy) ? fy : 0;
     };
-    for (const st of u.dynamicStrands || []) { st.step(safeDt, col.spheres, floorY); st.syncVisuals(); }
+    for (const st of u.dynamicStrands || []) {
+      if (st.step(safeDt, col.spheres, floorY)) st.syncVisuals();
+    }
     for (const sh of u.clothSheets || []) {
       sh.tetherScale = sh === u.bodysuitSheet || u.sleeveSheets?.includes(sh) || sh.clothRole === 'pants' ? 1 : 0.14;
-      sh.step(safeDt, col.spheres, floorY, col.boxes);
+      if (!sh.step(safeDt, col.spheres, floorY, col.boxes)) continue;
       for (let i = 0; i < sh.pts.length; i++) {
         const p = sh.pts[i], fl = floorAtCloth(p.x, p.z) + 0.018;
         if (p.y < fl) { p.y = fl; if (sh.old?.[i]) sh.old[i].y = fl; }
@@ -3393,12 +3429,13 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
     if (u.dynamicStrands?.length || u.clothSheets?.length) {
       root.updateMatrixWorld(true);
       const col = buildBodyCollisionData(j, prof);
-      for (const st of u.dynamicStrands || []) { st.step(physicsDt, col.spheres, floorY); st.syncVisuals(); }
+      for (const st of u.dynamicStrands || []) {
+        if (st.step(physicsDt, col.spheres, floorY)) st.syncVisuals();
+      }
       for (const sh of u.clothSheets || []) {
         if (u.sleeveSheets?.includes(sh)) continue;
         sh.tetherScale = 1;
-        sh.step(physicsDt, col.spheres, floorY, col.boxes);
-        sh.syncVisuals();
+        if (sh.step(physicsDt, col.spheres, floorY, col.boxes)) sh.syncVisuals();
       }
     }
   } else if (u.clothSheets?.some((sheet) => !sheet.init)) {
@@ -3407,8 +3444,7 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
     for (const sh of u.clothSheets) {
       if (sh.init || u.sleeveSheets?.includes(sh)) continue;
       sh.tetherScale = 1;
-      sh.step(0.001, col.spheres, floorY, col.boxes);
-      sh.syncVisuals();
+      if (sh.step(0.001, col.spheres, floorY, col.boxes)) sh.syncVisuals();
     }
   }
 }
@@ -3419,13 +3455,16 @@ export function updateCharacterSleeves(root, dt, state = {}) {
   if (!joints || !prof || !sleeveSheets?.length) return;
 
   const physicsEnabled = state.physicsEnabled !== false;
+  if (!physicsEnabled) {
+    for (const sheet of sleeveSheets) sheet.snapToPose();
+    return;
+  }
   root.updateMatrixWorld(true);
   const col = buildBodyCollisionData(joints, prof);
   const floorY = state.floorY ?? 0;
-  const safeDt = physicsEnabled ? Math.max(0.001, Math.min(0.033, dt || 1 / 60)) : 0.001;
+  const safeDt = Math.max(0.001, Math.min(0.033, dt || 1 / 60));
   for (const sheet of sleeveSheets) {
     sheet.tetherScale = 1;
-    sheet.step(safeDt, col.spheres, floorY, col.boxes);
-    sheet.syncVisuals();
+    if (sheet.step(safeDt, col.spheres, floorY, col.boxes)) sheet.syncVisuals();
   }
 }

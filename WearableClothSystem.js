@@ -9,6 +9,23 @@ const _midBefore = V3();
 const _midDelta = V3();
 const _toLowerMat = new THREE.Matrix4();
 const _bustWorldTmp = V3();
+const CLOTH_STEP_INTERVAL = 1 / 60;
+
+function beginClothStep(solver, dt, forceStep = false) {
+  if (forceStep) {
+    solver._stepAccumulator = 0;
+    return dt;
+  }
+  if (solver.init) {
+    solver._stepAccumulator += dt;
+    if (solver._stepAccumulator < CLOTH_STEP_INTERVAL) return null;
+    dt = solver._stepAccumulator;
+    solver._stepAccumulator = 0;
+  } else {
+    solver._stepAccumulator = 0;
+  }
+  return dt;
+}
 
 export const BUST_SQUASH_CENTER = V3(0, -0.008, -0.050);
 
@@ -111,6 +128,9 @@ export class VerletClothSheet {
     this._prevAnchorInverse = new THREE.Matrix4();
     this._anchorDelta = new THREE.Matrix4();
     this._anchorFrameReady = false;
+    this._stepAccumulator = 0;
+    this._rootInverse = new THREE.Matrix4();
+    this._syncLocal = V3();
     this.init = false;
     this.time = Math.random() * 10;
 
@@ -291,7 +311,10 @@ export class VerletClothSheet {
     return this._fbuf;
   }
 
-  step(dt, collisionSpheres = [], floorY = 0, bodyOBBs = []) {
+  step(dt, collisionSpheres = [], floorY = 0, bodyOBBs = [], forceStep = false) {
+    const accumulatedDt = beginClothStep(this, dt, forceStep);
+    if (accumulatedDt === null) return false;
+    dt = accumulatedDt;
     collisionSpheres = this._filterSpheres(collisionSpheres);
     this.anchorBone.updateWorldMatrix(true, false);
     const anchorWorld = this.anchorBone.matrixWorld;
@@ -385,7 +408,7 @@ export class VerletClothSheet {
     };
 
     const maxC = this.closedLoop ? cols : cols - 1;
-    const pushOutCollisions = () => {
+    const pushOutCollisions = (includeMidpoints = true) => {
       const n = this.pts.length;
       for (let i = cols; i < n; i++) {
         const p = this.pts[i], fl = floorAt(p.x, p.z) + 0.018;
@@ -397,6 +420,7 @@ export class VerletClothSheet {
           this.old[i].z += (p.z - this.old[i].z) * 0.25;
         }
       }
+      if (!includeMidpoints) return;
       for (let r = 0; r < this.rows - 1; r++) for (let c = 0; c < cols; c++) pushMid(r * cols + c, (r + 1) * cols + c, -1, -1);
       for (let r = 1; r < this.rows; r++) for (let c = 0; c < maxC; c++) pushMid(r * cols + c, r * cols + ((c + 1) % cols), -1, -1);
       for (let r = 0; r < this.rows - 1; r++) {
@@ -422,7 +446,7 @@ export class VerletClothSheet {
       pushOutCollisions();
       for (let i = 0; i < this.pts.length; i++) this.old[i].copy(this.pts[i]);
       this.init = true;
-      return;
+      return true;
     }
 
     const sub = 3, iters = 6, h = dt / sub, gStep = -9.81 * h * h, drag = Math.exp(-this.damping * h);
@@ -490,19 +514,23 @@ export class VerletClothSheet {
             pb.set(pb.x - dx * hd, pb.y - dy * hd, pb.z - dz * hd);
           }
         }
-        if (it & 1) pushOutCollisions();
+        if (it & 1) pushOutCollisions(it === iters - 1);
       }
     }
     this._rememberSpheres(collisionSpheres);
+    return true;
   }
 
   syncVisuals() {
-    this.root.updateMatrixWorld(true);
-    const loc = V3();
+    const invRoot = this._rootInverse.copy(this.root.matrixWorld).invert();
+    const loc = this._syncLocal;
+    const arr = this.posAttr.array;
     for (let i = 0; i < this.pts.length; i++) {
-      loc.copy(this.pts[i]);
-      this.root.worldToLocal(loc);
-      this.posAttr.setXYZ(i, loc.x, loc.y, loc.z);
+      loc.copy(this.pts[i]).applyMatrix4(invRoot);
+      const offset = i * 3;
+      arr[offset] = loc.x;
+      arr[offset + 1] = loc.y;
+      arr[offset + 2] = loc.z;
     }
     this.posAttr.needsUpdate = true;
     this.geo.computeVertexNormals();
@@ -542,6 +570,9 @@ export class UnifiedVerletShirt {
     this.skin = openFront ? (0.022 + (hasArmor ? 0.020 : 0) + (hasSkirt ? 0.010 : 0)) : 0.015;
     this.tetherScale = 1.0;
     this.init = false;
+    this._stepAccumulator = 0;
+    this._rootInverse = new THREE.Matrix4();
+    this._syncLocal = V3();
     this.damping = openFront ? (isLongCoat ? 1.85 : 2.2) : 3.0;
     this._tmpV = V3();
     this._prevInv = {
@@ -899,6 +930,7 @@ export class UnifiedVerletShirt {
   }
 
   snapToPose() {
+    this.root.updateMatrixWorld(true);
     const mw = this._computeTargets();
     for (let i = 0; i < this.pts.length; i++) {
       this.pts[i].copy(this.tgtW[i]);
@@ -910,7 +942,10 @@ export class UnifiedVerletShirt {
     this.syncVisuals();
   }
 
-  step(dt, spheres = [], floorY = 0, bodyOBBs = []) {
+  step(dt, spheres = [], floorY = 0, bodyOBBs = [], forceStep = false) {
+    const accumulatedDt = beginClothStep(this, dt, forceStep);
+    if (accumulatedDt === null) return false;
+    dt = accumulatedDt;
     const mw = this._computeTargets();
     if (this.init && this._ready) {
       for (const k of Object.keys(this._delta)) this._delta[k].multiplyMatrices(mw[k], this._prevInv[k]);
@@ -983,7 +1018,7 @@ export class UnifiedVerletShirt {
       if (p.y < fl) p.y = fl;
     };
 
-    const pushCollisions = () => {
+    const pushCollisions = (includeMidpoints = true) => {
       for (let i = 0; i < this.pts.length; i++) {
         if (this.pinned[i]) continue;
         const p = this.pts[i], flBase = floorAt(p.x, p.z) + 0.018;
@@ -994,18 +1029,20 @@ export class UnifiedVerletShirt {
           this.old[i].z += (p.z - this.old[i].z) * 0.25;
         }
       }
-      for (const [ia, ib] of this.edges) {
-        const fa = !this.pinned[ia] ? 1 : 0, fb = !this.pinned[ib] ? 1 : 0, free = fa + fb;
-        if (!free) continue;
-        const pa = this.pts[ia], pb = this.pts[ib];
-        _midTmp.set((pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5, (pa.z + pb.z) * 0.5);
-        _midBefore.copy(_midTmp);
-        collidePointMask(_midTmp, Math.max(this.colMask[ia], this.colMask[ib]), this.isUpperRow[ia] || this.isUpperRow[ib], -1e9);
-        _midDelta.subVectors(_midTmp, _midBefore);
-        if (_midDelta.lengthSq() > 1e-10) {
-          _midDelta.multiplyScalar((2 / free) * 0.78);
-          if (fa) pa.add(_midDelta);
-          if (fb) pb.add(_midDelta);
+      if (includeMidpoints) {
+        for (const [ia, ib] of this.edges) {
+          const fa = !this.pinned[ia] ? 1 : 0, fb = !this.pinned[ib] ? 1 : 0, free = fa + fb;
+          if (!free) continue;
+          const pa = this.pts[ia], pb = this.pts[ib];
+          _midTmp.set((pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5, (pa.z + pb.z) * 0.5);
+          _midBefore.copy(_midTmp);
+          collidePointMask(_midTmp, Math.max(this.colMask[ia], this.colMask[ib]), this.isUpperRow[ia] || this.isUpperRow[ib], -1e9);
+          _midDelta.subVectors(_midTmp, _midBefore);
+          if (_midDelta.lengthSq() > 1e-10) {
+            _midDelta.multiplyScalar((2 / free) * 0.78);
+            if (fa) pa.add(_midDelta);
+            if (fb) pb.add(_midDelta);
+          }
         }
       }
       for (let i = 0; i < this.pts.length; i++) {
@@ -1021,7 +1058,7 @@ export class UnifiedVerletShirt {
       pushCollisions();
       for (let i = 0; i < this.pts.length; i++) this.old[i].copy(this.pts[i]);
       this.init = true;
-      return;
+      return true;
     }
 
     const sub = 3, iters = 6, h = dt / sub, gStep = -9.81 * h * h, drag = Math.exp(-this.damping * h);
@@ -1078,18 +1115,22 @@ export class UnifiedVerletShirt {
             pb.set(pb.x - dx * hd, pb.y - dy * hd, pb.z - dz * hd);
           }
         }
-        if (it & 1) pushCollisions();
+        if (it & 1) pushCollisions(it === iters - 1);
       }
     }
+    return true;
   }
 
   syncVisuals() {
-    this.root.updateMatrixWorld(true);
-    const loc = V3();
+    const invRoot = this._rootInverse.copy(this.root.matrixWorld).invert();
+    const loc = this._syncLocal;
+    const arr = this.posAttr.array;
     for (let i = 0; i < this.pts.length; i++) {
-      loc.copy(this.pts[i]);
-      this.root.worldToLocal(loc);
-      this.posAttr.setXYZ(i, loc.x, loc.y, loc.z);
+      loc.copy(this.pts[i]).applyMatrix4(invRoot);
+      const offset = i * 3;
+      arr[offset] = loc.x;
+      arr[offset + 1] = loc.y;
+      arr[offset + 2] = loc.z;
     }
     this.posAttr.needsUpdate = true;
     this.geo.computeVertexNormals();
@@ -1121,6 +1162,9 @@ export class UnifiedVerletPants {
     this.skin = 0.016 + this.loose * 0.3;
     this.tetherScale = 1.0;
     this.init = false;
+    this._stepAccumulator = 0;
+    this._rootInverse = new THREE.Matrix4();
+    this._syncLocal = V3();
     this._prevHipsInv = new THREE.Matrix4();
     this._hipsDelta = new THREE.Matrix4();
     this._hipsReady = false;
@@ -1342,6 +1386,7 @@ export class UnifiedVerletPants {
   }
 
   snapToPose() {
+    this.root.updateMatrixWorld(true);
     const mwHips = this._computeTargets();
     for (let i = 0; i < this.pts.length; i++) {
       this.pts[i].copy(this.tgtW[i]);
@@ -1353,7 +1398,10 @@ export class UnifiedVerletPants {
     this.syncVisuals();
   }
 
-  step(dt, spheres = [], floorY = 0, bodyOBBs = []) {
+  step(dt, spheres = [], floorY = 0, bodyOBBs = [], forceStep = false) {
+    const accumulatedDt = beginClothStep(this, dt, forceStep);
+    if (accumulatedDt === null) return false;
+    dt = accumulatedDt;
     const mwHips = this._computeTargets();
     if (this.init && this._hipsReady) {
       this._hipsDelta.multiplyMatrices(mwHips, this._prevHipsInv);
@@ -1403,7 +1451,7 @@ export class UnifiedVerletPants {
       if (p.y < fl) p.y = fl;
     };
 
-    const pushCollisions = () => {
+    const pushCollisions = (includeMidpoints = true) => {
       for (let i = this.pinnedCount; i < this.pts.length; i++) {
         const p = this.pts[i], flBase = floorAt(p.x, p.z) + 0.018;
         collidePointMask(p, this.colMask[i], flBase);
@@ -1413,18 +1461,20 @@ export class UnifiedVerletPants {
           this.old[i].z += (p.z - this.old[i].z) * 0.25;
         }
       }
-      for (const [ia, ib] of this.edges) {
-        const fa = ia >= this.pinnedCount ? 1 : 0, fb = ib >= this.pinnedCount ? 1 : 0, free = fa + fb;
-        if (!free) continue;
-        const pa = this.pts[ia], pb = this.pts[ib];
-        _midTmp.set((pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5, (pa.z + pb.z) * 0.5);
-        _midBefore.copy(_midTmp);
-        collidePointMask(_midTmp, Math.max(this.colMask[ia], this.colMask[ib]), -1e9);
-        _midDelta.subVectors(_midTmp, _midBefore);
-        if (_midDelta.lengthSq() > 1e-10) {
-          _midDelta.multiplyScalar((2 / free) * 0.78);
-          if (fa) pa.add(_midDelta);
-          if (fb) pb.add(_midDelta);
+      if (includeMidpoints) {
+        for (const [ia, ib] of this.edges) {
+          const fa = ia >= this.pinnedCount ? 1 : 0, fb = ib >= this.pinnedCount ? 1 : 0, free = fa + fb;
+          if (!free) continue;
+          const pa = this.pts[ia], pb = this.pts[ib];
+          _midTmp.set((pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5, (pa.z + pb.z) * 0.5);
+          _midBefore.copy(_midTmp);
+          collidePointMask(_midTmp, Math.max(this.colMask[ia], this.colMask[ib]), -1e9);
+          _midDelta.subVectors(_midTmp, _midBefore);
+          if (_midDelta.lengthSq() > 1e-10) {
+            _midDelta.multiplyScalar((2 / free) * 0.78);
+            if (fa) pa.add(_midDelta);
+            if (fb) pb.add(_midDelta);
+          }
         }
       }
       for (let i = this.pinnedCount; i < this.pts.length; i++) {
@@ -1441,7 +1491,7 @@ export class UnifiedVerletPants {
       pushCollisions();
       for (let i = 0; i < this.pts.length; i++) this.old[i].copy(this.pts[i]);
       this.init = true;
-      return;
+      return true;
     }
 
     const sub = 3, iters = 6, h = dt / sub, gStep = -9.81 * h * h, drag = Math.exp(-2.8 * h), maxS = 1.55, el = 0.85;
@@ -1495,18 +1545,21 @@ export class UnifiedVerletPants {
             pb.set(pb.x - dx * hd, pb.y - dy * hd, pb.z - dz * hd);
           }
         }
-        if (it & 1) pushCollisions();
+        if (it & 1) pushCollisions(it === iters - 1);
       }
     }
+    return true;
   }
 
   syncVisuals() {
-    this.root.updateMatrixWorld(true);
-    const loc = V3();
+    const invRoot = this._rootInverse.copy(this.root.matrixWorld).invert();
+    const loc = this._syncLocal, arr = this.posAttr.array;
     for (let i = 0; i < this.pts.length; i++) {
-      loc.copy(this.pts[i]);
-      this.root.worldToLocal(loc);
-      this.posAttr.setXYZ(i, loc.x, loc.y, loc.z);
+      loc.copy(this.pts[i]).applyMatrix4(invRoot);
+      const offset = i * 3;
+      arr[offset] = loc.x;
+      arr[offset + 1] = loc.y;
+      arr[offset + 2] = loc.z;
     }
     this.posAttr.needsUpdate = true;
     this.geo.computeVertexNormals();

@@ -474,7 +474,10 @@ class WeaponStage {
     if (all.isEmpty() || !meshes) return false;
     this.allBox = all;
     const size = all.getSize(new THREE.Vector3()), center = all.getCenter(new THREE.Vector3());
-    const changed = center.distanceTo(this.center) > size.length() * 0.02 || Math.abs(size.z - this.size.z) > size.z * 0.03 || Math.abs(size.y - this.size.y) > size.y * 0.06;
+    const changed = center.distanceTo(this.center) > size.length() * 0.02
+      || Math.abs(size.x - this.size.x) > size.x * 0.03
+      || Math.abs(size.z - this.size.z) > size.z * 0.03
+      || Math.abs(size.y - this.size.y) > size.y * 0.06;
     this.center.copy(center); this.size.copy(size); this.floorY = all.min.y - 0.05;
     const frac = (f) => new THREE.Vector3(lerp(all.min.x, all.max.x, f[0]), lerp(all.min.y, all.max.y, f[1]), lerp(all.min.z, all.max.z, f[2]));
     const p0 = this.parts[0];
@@ -512,10 +515,8 @@ class WeaponStage {
     this.nextScan = now + 250;
     const changed = this._computeAnchors();
     if (!this.model) return;
-    if (this.status === 'loading') {
-      const err = this.parts.find((p) => p.userData?.loadError);
-      if (err || now - (this.loadStart || now) > 12000) this.status = 'failed';
-    }
+    const err = this.parts.find((p) => p.userData?.loadError);
+    if (err || (this.status === 'loading' && now - (this.loadStart || now) > 12000)) this.status = 'failed';
     if (changed && !this.userMoved && !this.focusCat && now < this.settleUntil && this.status === 'ready') this.fitView(false);
     if (this.focusSet || this.ghostT > 0.001) this._ghostScan();
   }

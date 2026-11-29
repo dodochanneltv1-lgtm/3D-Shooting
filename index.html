@@ -94,8 +94,6 @@
     const NEWW=window.NEW_WEAPON_DATA.weapons;
     for(const[id,o]of Object.entries(NEWW)){const{base,...rest}=o;WEAPONS[id]={...WEAPONS[base],...rest,id,model:base};if(ATTACHMENT_SUPPORT[base]){ATTACHMENT_SUPPORT[id]={...ATTACHMENT_SUPPORT[base]};ATTACHMENT_SUPPORT[id].mags=[...ATTACHMENT_SUPPORT[base].mags,WEAPONS[id].mag].filter((v,i,a)=>a.indexOf(v)===i);}}
     if(ATTACHMENT_SUPPORT.m4a1)ATTACHMENT_SUPPORT.m4a1.mags=[30,40,60,100];
-    const MODEL_MAGAZINES={revolver:[6,8],mp40:[32,40,64],kar98:[5,10,15],m200:[7,10,14],barrett:[10,12,15],scar_h:[20,25,30,50],famas:[25,30,40,60,100],p90:[25,30,35,40,50,60,90,100],m24:[5,8,10,12,20]};
-    for(const[id,capacities]of Object.entries(MODEL_MAGAZINES))if(ATTACHMENT_SUPPORT[id])ATTACHMENT_SUPPORT[id].mags=capacities;
     WEAPONS.vector.splitTo='vector_dual';WEAPONS.p_glock.splitTo='dual_glock';WEAPONS.m_knife.splitTo='dual_blades';
     // ======== REAL-PHYSICS BALLISTICS (BALLISTICS-BEGIN) ========
     // ความเร็วกระสุน  : v0 = sqrt(2·E_จุดระเบิด·η_ลำกล้อง·η_เกลียว / มวล)   (η_ลำกล้อง = 1-e^(-ความยาว/Lc), η_เกลียว หักแรงเสียดทาน+พลังงานหมุน)
@@ -152,6 +150,8 @@
         support.muzzles=Object.keys(MUZZLE_OPTIONS);
       }
     }
+    const MODEL_MAGAZINES={revolver:[6,8],mp40:[32,40,64],kar98:[5,10,15],m200:[7,10,14],barrett:[10,12,15],scar_h:[20,25,30,50],famas:[25,30,40,60,100],p90:[25,30,35,40,50,60,90,100],m24:[5,8,10,12,20]};
+    for(const[id,capacities]of Object.entries(MODEL_MAGAZINES))if(ATTACHMENT_SUPPORT[id])ATTACHMENT_SUPPORT[id].mags=capacities;
     const CLASS_GUN={pistol:GUN.p_usp,sg:GUN.sg_spas,smg:GUN.smg_kriss,ar:GUN.ar_aug,lmg:GUN.lmg_mk46,sr:GUN.sr_l115};
     const ZERO_DIST={pistol:20,sg:25,smg:30,ar:50,lmg:50,sr:100};
     const machCd=M=>M>=1.3?1:M>=0.9?1+0.35*Math.sin(Math.PI*(1.3-M)/0.4):0.8+0.2*Math.min(1,M/0.9);
@@ -722,7 +722,7 @@
       }
       const rg=createCharacterRagdoll(scene,root,hitDir,impactSpeed,hitPoint,actorState?.vel||null);
       if(isLocal)setLocalPlayerHeadLayers(root);
-      const cap=offlineSubMode==='permadeath'?20:(IS_TOUCH?6:12);
+      const cap=bots.length+remotePlayers.size>=32?3:offlineSubMode==='permadeath'?20:(IS_TOUCH?6:12);
       rg.isLocalPlayer=isLocal;
       while(ragdolls.length>=cap){
         const oldIndex=ragdolls.findIndex(existing=>!existing.isLocalPlayer);
@@ -757,7 +757,7 @@
         if(physicsInterval){
           rg.physicsAccumulator=(rg.physicsAccumulator||0)+dt;
           if(rg.physicsAccumulator<physicsInterval)continue;
-          physicsDt=Math.min(1/30,rg.physicsAccumulator);rg.physicsAccumulator=0;
+          physicsDt=Math.min(0.1,rg.physicsAccumulator);rg.physicsAccumulator=0;
         }
         min.set(Infinity,Infinity,Infinity);max.set(-Infinity,-Infinity,-Infinity);
         for(const p of rg.pts){min.min(p.pos).min(p.old);max.max(p.pos).max(p.old);}
@@ -2278,37 +2278,55 @@
       const facing=cameraForward.dot(toActor);
       return mode==='front'?facing>=0.75:facing>=0.25;
     }
-    const botDetailCandidates=[],MAX_CHARACTER_PHYSICS_MODELS=8;
+    const botDetailCandidates=[];
+    let maxCharacterPhysicsModels=8;
+    function maxDetailedActorModels(){
+      return bots.length+remotePlayers.size>=32?Math.min(2,maxCharacterPhysicsModels):32;
+    }
     function chooseDetailedBotModels(){
       updateActorViewFrustum();botDetailCandidates.length=0;
       for(const bot of bots){
+        const wasPhysicsDetail=!!bot._physicsDetail;
         bot._wantDetail=false;bot._physicsDetail=false;
         if(!bot.alive||bot.brHold)continue;
         const distanceSq=camera.position.distanceToSquared(bot.pos);
         const botModelDistance=Number(settings.botModelDistance)||40;
         if(distanceSq>botModelDistance*botModelDistance||!actorInCameraView(bot.pos))continue;
         const candidate=bot._detailCandidate||(bot._detailCandidate={bot,distanceSq:0});
-        candidate.distanceSq=distanceSq;botDetailCandidates.push(candidate);
+        candidate.distanceSq=distanceSq;candidate.wasPhysicsDetail=wasPhysicsDetail;botDetailCandidates.push(candidate);
       }
       botDetailCandidates.sort((a,b)=>a.distanceSq-b.distanceSq);
+      const maxModels=maxDetailedActorModels();
       for(let i=0;i<botDetailCandidates.length;i++){
-        const bot=botDetailCandidates[i].bot;
-        bot._wantDetail=true;
-        bot._physicsDetail=i<MAX_CHARACTER_PHYSICS_MODELS&&botDetailCandidates[i].distanceSq<20*20;
+        const candidate=botDetailCandidates[i],bot=candidate.bot;
+        bot._wantDetail=i<maxModels;
+        const physicsRange=candidate.wasPhysicsDetail?24:18;
+        bot._physicsDetail=bot._wantDetail&&i<maxCharacterPhysicsModels&&candidate.distanceSq<physicsRange*physicsRange;
       }
     }
     function updateBotVisualLod(bot,distanceSq,cullSq){
       const wasDistanceVisible=bot._distanceVisible!==false;
       bot._distanceVisible=distanceSq<(wasDistanceVisible?cullSq*1.1:cullSq);
       bot._fullLod=bot._distanceVisible&&!!bot._wantDetail;
-      if(bot._fullLod&&!bot.modelLoaded)ensureActorModel(bot,bot.team,bot.weaponId,bot.character,bot.castShadow);
-      else if(!bot._fullLod&&bot.modelLoaded)releaseActorModel(bot);
+      if(bot._fullLod)bot._lodKeep=performance.now();
+      else if(bot.modelLoaded&&performance.now()-(bot._lodKeep||0)>1500)releaseActorModel(bot);
       bot._lodProxy=bot.alive&&bot._distanceVisible&&!bot._fullLod;
       bot.mesh.visible=bot._distanceVisible&&bot._fullLod&&bot.modelLoaded;
       setCharacterWorldUpdates(bot.mesh,bot.mesh.visible);
     }
-    function updateBots(dt,now){
-      lastBotCharacterMs=0;aiTick++;pathBudget=bots.length>=40?2:4; const bk=aiTick%3, dp=DIFF_PARAMS[botDifficulty]||DIFF_PARAMS.normal;
+    function ensureOneDetailedActorModel(){
+      const botCandidate=botDetailCandidates.find(({bot})=>bots.includes(bot)&&bot._wantDetail&&!bot.modelLoaded);
+      const remoteCandidate=gameMode==='online'?remoteDetailCandidates.find(({rp,uid})=>remotePlayers.get(uid)===rp&&rp._wantDetail&&!rp.modelLoaded):null;
+      if(!botCandidate&&!remoteCandidate)return;
+      if(remoteCandidate&&(!botCandidate||remoteCandidate.distanceSq<botCandidate.distanceSq)){
+        const actor=remoteCandidate.rp;ensureActorModel(actor,actor.team,actor.weaponId,actor.character,false);
+      }else{
+        const actor=botCandidate.bot;ensureActorModel(actor,actor.team,actor.weaponId,actor.character,actor.castShadow);
+      }
+    }
+    function updateBots(dt,now,startIdx=0,endIdx=bots.length,isFirstBatch=true,isLastBatch=true){
+      if(isFirstBatch){lastBotCharacterMs=0;aiTick++;}
+      pathBudget=bots.length>=40?2:4; const bk=aiTick%3, dp=DIFF_PARAMS[botDifficulty]||DIFF_PARAMS.normal;
       const FAR2=Math.pow(Math.max(dp.view*1.6,28),2),CULL2=150*150;
       chooseDetailedBotModels();
       aiEntities.length=0;aiHumanEntities.length=0;
@@ -2316,11 +2334,11 @@
       for(const ob of bots)if(ob.alive&&!ob.brHold)addAiEntity(ob.id,ob.team,ob.pos,ob.prone?0.45:ob.crouching?1.1:1.55,Math.hypot(ob.vel.x,ob.vel.z),ob.crouching,ob.prone,ob.yaw,ob.lastFireT||0,ob);
       if(gameMode==='online')for(const[uid,rp]of remotePlayers){const rd=rp.data;if(rd.isBot||!rd.alive)continue;aiHumanEntities.push(addAiEntity(uid,rd.team,rp.mesh.position,rd.prone?0.45:rd.crouch?1.1:1.55,3,!!rd.crouch,!!rd.prone,rd.yaw??rp.mesh.rotation.y,0));}
       rebuildAiEntityGrid();
-      for(let i=0;i<bots.length;i++){
+      for(let i=startIdx;i<Math.min(endIdx,bots.length);i++){
         const b=bots[i];
         if(brSystem&&b.alive){
-          if(brSystem.getPhase()!=='playing'){b.brHold=true;b._lodProxy=false;b._fullLod=false;b.mesh.visible=false;if(b.modelLoaded)releaseActorModel(b);continue;}
-          if(b.brHold){if(!b.brLandAt)b.brLandAt=now+1500+Math.random()*7000;if(now<b.brLandAt){b._lodProxy=false;b._fullLod=false;b.mesh.visible=false;if(b.modelLoaded)releaseActorModel(b);continue;}b.brHold=false;}
+          if(brSystem.getPhase()!=='playing'){b.brHold=true;b._lodProxy=false;b._fullLod=false;if(b.modelLoaded&&now-(b._lodKeep||0)>1500)releaseActorModel(b);b.mesh.visible=false;continue;}
+          if(b.brHold){if(!b.brLandAt)b.brLandAt=now+1500+Math.random()*7000;if(now<b.brLandAt){b._lodProxy=false;b._fullLod=false;if(b.modelLoaded&&now-(b._lodKeep||0)>1500)releaseActorModel(b);b.mesh.visible=false;continue;}b.brHold=false;}
         }
         if(b.pendingGrenade&&now>=b.pendingGrenade.at){
           const g=b.pendingGrenade;throwGrenade(g.pos,g.dir,g.weaponId,b.id,b.name,b.team,g.power);
@@ -2523,6 +2541,10 @@
         };const animationStart=performance.now();updateArticulatedCharacter(b.mesh,adt,now,_bs);ArmReach.thirdPerson(b.mesh,_bs);updateCharacterSleeves(b.mesh,adt,_bs);lastBotCharacterMs+=performance.now()-animationStart;}}
         if(b.mesh.visible)updateWeaponAnimations(b.mesh,dt);
         if(!b.mesh.visible)b._aAcc=0;const wh=ud.weaponHolder;if(b.mesh.visible&&wh)wh.children.forEach((c,ci)=>{const f=c.userData&&c.userData.flashMesh;if(f){const on=now<(b.flashUntil||0)&&(wh.children.length===1||ci===(b.gi||0));f.visible=on;if(on)f.rotation.z=Math.random()*3;}});
+      }
+      if(isLastBatch){
+        if(lastBotCharacterMs>2.5)maxCharacterPhysicsModels=4;
+        else if(lastBotCharacterMs<1.75)maxCharacterPhysicsModels=8;
       }
     }
 
@@ -3484,11 +3506,12 @@
     }
     const remoteDetailCandidates=[];
     let remoteModelLodAccumulator=0;
-    function updateRemoteModelLod(dt){
+    function updateRemoteModelLod(dt,now){
       remoteModelLodAccumulator+=dt;
       if(remoteModelLodAccumulator<0.15)return;
       remoteModelLodAccumulator=0;updateActorViewFrustum();remoteDetailCandidates.length=0;
-      for(const[,rp]of remotePlayers){
+      for(const[uid,rp]of remotePlayers){
+        const wasPhysicsDetail=!!rp._physicsDetail;
         rp._wantDetail=false;rp._physicsDetail=false;
         const d=rp.data||{};
         if(d.alive===false||d.vehicleId)continue;
@@ -3496,21 +3519,23 @@
         const botModelDistance=Number(settings.botModelDistance)||40;
         if(distanceSq>botModelDistance*botModelDistance||!actorInCameraView(rp.targetPos))continue;
         const candidate=rp._detailCandidate||(rp._detailCandidate={rp,distanceSq:0});
-        candidate.distanceSq=distanceSq;remoteDetailCandidates.push(candidate);
+        candidate.uid=uid;candidate.distanceSq=distanceSq;candidate.wasPhysicsDetail=wasPhysicsDetail;remoteDetailCandidates.push(candidate);
       }
       remoteDetailCandidates.sort((a,b)=>a.distanceSq-b.distanceSq);
+      const maxModels=maxDetailedActorModels();
       for(let i=0;i<remoteDetailCandidates.length;i++){
-        const rp=remoteDetailCandidates[i].rp;
-        rp._wantDetail=true;
-        rp._physicsDetail=i<MAX_CHARACTER_PHYSICS_MODELS&&remoteDetailCandidates[i].distanceSq<20*20;
+        const candidate=remoteDetailCandidates[i],rp=candidate.rp;
+        rp._wantDetail=i<maxModels;
+        const physicsRange=candidate.wasPhysicsDetail?24:18;
+        rp._physicsDetail=rp._wantDetail&&i<maxCharacterPhysicsModels&&candidate.distanceSq<physicsRange*physicsRange;
       }
       for(const[,rp]of remotePlayers){
-        if(rp._wantDetail&&!rp.modelLoaded)ensureActorModel(rp,rp.team,rp.weaponId,rp.character,false);
-        else if(!rp._wantDetail&&rp.modelLoaded)releaseActorModel(rp);
+        if(rp._wantDetail)rp._lodKeep=now;
+        else if(rp.modelLoaded&&now-(rp._lodKeep||0)>1500)releaseActorModel(rp);
       }
     }
     function animateRemotes(dt,now){
-      updateRemoteModelLod(dt);
+      updateRemoteModelLod(dt,now);
       const remoteCull2=(Number(settings.botModelDistance)||40)*(Number(settings.botModelDistance)||40);
       for(const[,rp]of remotePlayers){const m=rp.mesh,d=rp.data||{},u=m.userData;
         const pd2=camera.position.distanceToSquared(m.position);
@@ -4670,7 +4695,7 @@
 
     // MAIN LOOP
     let prevTime=performance.now(), fpsFrames=0, fpsTimer=0, perfLow=0, perfHigh=0, lastLightUpdate=0, lastMenuRender=0, lastLobbyOperatorUpdate=0, lastTurnCameraYaw=null, lastTurnCameraPitch=null, lastTurnContext=null, cameraShoulderSide=1;
-    let botUpdateAccumulator=0, hudRefreshTimer=0, minimapRefreshTimer=0, lastDisplayedSeconds=-1, previousCrosshairGap=-1;
+    let botUpdateAccumulator=0, botUpdateWork=null, hudRefreshTimer=0, minimapRefreshTimer=0, lastDisplayedSeconds=-1, previousCrosshairGap=-1;
     let lastBotUpdateMs=0,lastBotCharacterMs=0,lastRemoteAnimationMs=0,lastRenderMs=0,lastFpsText='';
     const attachmentOverlayElement=document.getElementById('attachment-overlay');
     const menuRenderInterval=IS_TOUCH?66:33;
@@ -4724,7 +4749,8 @@
       shadowCandidates.length=count;
       shadowCandidates.sort((a,b)=>a.distanceSq-b.distanceSq);
       shadowNextBotCasters.clear();
-      for(let i=0;i<Math.min(8,count);i++)shadowNextBotCasters.add(shadowCandidates[i].root);
+      const maxShadowBots=bots.length>=32?2:8;
+      for(let i=0;i<Math.min(maxShadowBots,count);i++)shadowNextBotCasters.add(shadowCandidates[i].root);
       for(const bot of bots)setCharacterShadowCaster(bot.mesh,shadowNextBotCasters.has(bot.mesh));
       const previous=shadowBotCasters;shadowBotCasters=shadowNextBotCasters;shadowNextBotCasters=previous;shadowNextBotCasters.clear();
     }
@@ -4979,9 +5005,23 @@
           botUpdateAccumulator+=dt;
           const crowded=bots.length>=40;
           const botInterval=isOnlineBattleRoyale()||crowded?1/10:(IS_TOUCH||settings.mobile?BOT_UPDATE_INTERVAL_MOBILE:BOT_UPDATE_INTERVAL);
-          if(botUpdateAccumulator>=botInterval){const botDt=botUpdateAccumulator;botUpdateAccumulator=0;const botStart=performance.now();updateBots(botDt,now);lastBotUpdateMs=performance.now()-botStart;}
+          if(crowded){
+            if(!botUpdateWork&&botUpdateAccumulator>=botInterval){
+              botUpdateWork={dt:botUpdateAccumulator,now,idx:0,elapsed:0};
+              botUpdateAccumulator=0;
+            }
+            if(botUpdateWork){
+              const work=botUpdateWork,startIdx=work.idx,endIdx=Math.min(bots.length,startIdx+Math.ceil(bots.length/3)),batchStart=performance.now();
+              updateBots(work.dt,work.now,startIdx,endIdx,startIdx===0,endIdx>=bots.length);
+              work.elapsed+=performance.now()-batchStart;work.idx=endIdx;
+              if(endIdx>=bots.length){lastBotUpdateMs=work.elapsed;botUpdateWork=null;}
+            }
+          }else if(botUpdateAccumulator>=botInterval){
+            botUpdateWork=null;const botDt=botUpdateAccumulator;botUpdateAccumulator=0;const botStart=performance.now();updateBots(botDt,now);lastBotUpdateMs=performance.now()-botStart;
+          }
         }
         if(gameMode==='online'){syncOnlinePlayerState(now);publishBots(now);flushOnlineShots(now);const remoteStart=performance.now();animateRemotes(dt,now);lastRemoteAnimationMs=performance.now()-remoteStart;}
+        if(isPlaying)ensureOneDetailedActorModel();
 
         updateRagdolls(dt,now);
 

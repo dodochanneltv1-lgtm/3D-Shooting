@@ -5315,11 +5315,11 @@ export function createWeaponRuntime(config) {
       return group;
     }
 
-    function createProceduralWeaponModel(wid0,lite=false) {
-      const w=WEAPONS[wid0], wid=w.model||wid0, g=new THREE.Group();
+    function createProceduralWeaponModel(wid0,lite=false,forceGeneric=false) {
+      const w=WEAPONS[wid0], wid=forceGeneric?wid0:(w.model||wid0), g=new THREE.Group();
       g.userData.weaponId=wid0;g.userData.weaponSlot=w.slot;
-      if(wid==='ar_aug')return createAugWeaponModel(wid0,w,lite);
-      if(wid==='sg_spas')return createSpasWeaponModel(wid0,w,lite);
+      if(!forceGeneric&&wid==='ar_aug')return createAugWeaponModel(wid0,w,lite);
+      if(!forceGeneric&&wid==='sg_spas')return createSpasWeaponModel(wid0,w,lite);
       const dk=new THREE.MeshStandardMaterial({color:0x1a1d24,roughness:0.38,metalness:0.72}), bd=new THREE.MeshStandardMaterial({color:w.color,roughness:0.4,metalness:0.48});
       const st=new THREE.MeshStandardMaterial({color:0x94a3b8,roughness:0.22,metalness:0.88}), ln=new THREE.MeshBasicMaterial({color:0xef4444}), br=new THREE.MeshStandardMaterial({color:0xd97706,roughness:0.3,metalness:0.85});
       const mag=new THREE.Group(), bolt=new THREE.Group(); g.add(mag,bolt); g.userData.magGroup=mag; g.userData.boltGroup=bolt;
@@ -5329,6 +5329,18 @@ export function createWeaponRuntime(config) {
         else if(wid==='sr_l115'){g.add(bm(0.076,0.11,0.68,bd,0,-0.01,0.09),bm(0.068,0.09,0.28,bd,0,-0.01,0.48),bm(0.06,0.035,0.14,dk,0,0.055,0.48),cm(0.016,0.02,0.76,12,dk,0,0.04,-0.56,Math.PI/2),bm(0.052,0.046,0.09,st,0,0.04,-0.95),cm(0.026,0.022,0.34,14,dk,0,0.115,-0.08,Math.PI/2),cm(0.033,0.028,0.09,14,dk,0,0.115,-0.25,Math.PI/2),bm(0.048,0.045,0.03,st,0,0.08,-0.14),bm(0.048,0.045,0.03,st,0,0.08,0.02));mag.add(bm(0.048,0.12,0.085,dk,0,-0.1,-0.03));bolt.add(cm(0.008,0.008,0.08,8,st,0.05,0.04,0.05,0,Math.PI/2));}
         else if(wid==='smg_kriss'){g.add(bm(0.074,0.145,0.44,bd,0,-0.01,0.02),bm(0.065,0.05,0.24,dk,0,0.02,0.3),cm(0.014,0.014,0.24,10,dk,0,0.035,-0.28,Math.PI/2),bm(0.036,0.036,0.06,dk,0,-0.03,-0.23),bm(0.045,0.055,0.09,dk,0,0.095,-0.05),bm(0.02,0.02,0.01,ln,0,0.095,-0.05));mag.add(bm(0.038,0.24,0.055,dk,0,-0.13,-0.14));bolt.add(bm(0.02,0.02,0.05,st,0.042,0.03,-0.06));}
         else if(wid==='lmg_mk46'){g.add(bm(0.11,0.14,0.62,dk,0,0,0.02),cm(0.022,0.022,0.56,10,st,0,0.04,-0.5,Math.PI/2),bm(0.095,0.075,0.32,dk,0,0.02,-0.35),bm(0.05,0.1,0.24,dk,0,0.01,0.38),bm(0.04,0.045,0.08,dk,0,0.1,0.02));mag.add(bm(0.17,0.135,0.15,new THREE.MeshStandardMaterial({color:0x3f6212}),-0.04,-0.1,-0.08),bm(0.08,0.02,0.04,br,-0.04,-0.01,-0.08));bolt.add(bm(0.03,0.025,0.07,st,0.06,0.04,0));}
+        else {
+          const sniper=['kar98','m200','barrett','m24'].includes(wid), bodyLength=sniper?0.48:0.34;
+          g.add(
+            bm(0.078,0.12,bodyLength,bd,0,0,0.02),
+            bm(0.052,0.075,sniper?0.3:0.2,bd,0,-0.005,sniper?0.34:0.27),
+            cm(0.015,0.015,sniper?0.58:0.36,10,st,0,0.035,sniper?-0.43:-0.31,Math.PI/2),
+            bm(0.048,0.12,0.065,dk,0,-0.09,0.12),
+            bm(0.048,0.11,0.055,bd,0,-0.005,sniper?0.55:0.43)
+          );
+          mag.add(bm(0.045,sniper?0.13:0.18,0.07,dk,0,-0.105,0.02));
+          bolt.add(bm(0.025,0.025,0.07,st,0.05,0.035,-0.04));
+        }
       } else if(w.slot===2){
         const sm=wid==='p_deagle'?st:bd; g.add(bm(0.044,0.038,0.24,dk,0,0,-0.05),bm(0.04,0.115,0.066,dk,0,-0.06,0.04)); bolt.add(bm(0.046,0.048,0.27,sm,0,0.038,-0.05),bm(0.012,0.012,0.012,ln,0,0.065,0.06)); mag.add(bm(0.032,0.11,0.05,st,0,-0.065,0.04));
       } else if(w.slot===3){
@@ -5503,6 +5515,75 @@ export function createWeaponRuntime(config) {
         }
       }
     };
+    function createIntegratedPartMap(prefix, folder, barrels, options = {}) {
+      const stocks = options.stocks === false ? {} : {
+        tactical: [`${prefix}-Stock-Tactical.glb`, `${prefix}_Stock_01_Tactical`],
+        heavy: [`${prefix}-Stock-Heavy.glb`, `${prefix}_Stock_02_Heavy`],
+        lightweight: [`${prefix}-Stock-Light.glb`, `${prefix}_Stock_03_Light`],
+        precision: [options.precisionStockFile || `${prefix}-Stock-Precision.glb`, `${prefix}_Stock_04_Precision`]
+      };
+      return {
+        folder,
+        defaultBarrel: `${prefix}_Barrel_00_Default`,
+        defaultStock: options.stocks === false ? null : `${prefix}_Stock_00_Default`,
+        barrels: Object.fromEntries(Object.entries(barrels).map(([id, [file, variant, socket]]) =>
+          [id, [file, `${prefix}_Barrel_${variant}`, `${prefix}_${socket}_Socket_Muzzle`]]
+        )),
+        muzzles: {
+          suppressor: [`${prefix}-Muzzle-Suppressor.glb`, `${prefix}_Muzzle_01_Suppressor`],
+          compensator: [options.compensatorFile || `${prefix}-Muzzle-Compensator.glb`, `${prefix}_Muzzle_02_Compensator`],
+          flashHider: [`${prefix}-Muzzle-FlashHider.glb`, `${prefix}_Muzzle_03_FlashHider`]
+        },
+        stocks,
+        triggers: {
+          match: [`${prefix}-Trigger-Precision.glb`, `${prefix}_Trigger_01_Precision`],
+          rapid: [`${prefix}-Trigger-Rapid.glb`, `${prefix}_Trigger_02_Rapid`]
+        }
+      };
+    }
+    const integratedWeaponParts = {
+      revolver: createIntegratedPartMap('Rev', 'Magnum-Revolver', {
+        damage: ['Rev-Barrel-Ported.glb', '02_Precision', 'PrecBrl']
+      }, { stocks: false }),
+      mp40: createIntegratedPartMap('MP40', 'MP40', {
+        range: ['MP40-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['MP40-Barrel-IntegralSD.glb', '02_Precision', 'PrecBrl']
+      }),
+      kar98: createIntegratedPartMap('Kar98', 'Kar98k', {
+        range: ['Kar98-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['Kar98-Barrel-PlusP.glb', '02_PlusP', 'PlusPBrl'],
+        precision: ['Kar98-Barrel-Precision.glb', '03_Precision', 'PrecBrl']
+      }),
+      m200: createIntegratedPartMap('M200', 'M200', {
+        range: ['M200-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['M200-Barrel-PlusP.glb', '02_PlusP', 'PlusPBrl'],
+        precision: ['M200-Barrel-Precision.glb', '03_Precision', 'PrecBrl']
+      }),
+      barrett: createIntegratedPartMap('M82', 'BarrettM82', {
+        range: ['M82-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['M82-Barrel-PlusP.glb', '02_PlusP', 'PlusPBrl'],
+        precision: ['M82-Barrel-CQB20.glb', '03_Precision', 'PrecBrl']
+      }, { compensatorFile: 'M82-Muzzle-ArrowheadBrake.glb' }),
+      scar_h: createIntegratedPartMap('SCAR', 'SCARH', {
+        range: ['SCAR-Barrel-Long-20.glb', '01_Long', 'LongBrl'],
+        damage: ['SCAR-Barrel-HeavyMatch.glb', '02_PlusP', 'PlusPBrl'],
+        precision: ['SCAR-Barrel-CQC-13.glb', '03_Precision', 'PrecBrl']
+      }, { compensatorFile: 'SCAR-Muzzle-PWSBrake.glb', precisionStockFile: 'SCAR-Stock-Mk20SSR.glb' }),
+      famas: createIntegratedPartMap('FAMAS', 'FAMAS', {
+        range: ['FAMAS-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['FAMAS-Barrel-PlusP.glb', '02_PlusP', 'PlusPBrl'],
+        precision: ['FAMAS-Barrel-CQC.glb', '03_Precision', 'PrecBrl']
+      }),
+      p90: createIntegratedPartMap('P90', 'P90', {
+        range: ['P90-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['P90-Barrel-PlusP.glb', '02_PlusP', 'PlusPBrl']
+      }),
+      m24: createIntegratedPartMap('M24', 'M24', {
+        range: ['M24-Barrel-Long.glb', '01_Long', 'LongBrl'],
+        damage: ['M24-Barrel-PlusP.glb', '02_PlusP', 'PlusPBrl'],
+        precision: ['M24-Barrel-Precision.glb', '03_Precision', 'PrecBrl']
+      })
+    };
     const integratedAssetPromises = new Map();
     function updateIntegratedMagazine(group, ammoCount) {
       const state = group?.userData?.integratedMagazineState;
@@ -5540,7 +5621,8 @@ export function createWeaponRuntime(config) {
     }
     function createIntegratedWeaponModel(weaponId, weapon, isLite) {
       const spec = integratedWeaponModels[weaponId];
-      const fallback = createProceduralWeaponModel(weaponId, true);
+      const parts = integratedWeaponParts[weaponId];
+      const fallback = createProceduralWeaponModel(weaponId, true, true);
       const magGroup = fallback.userData.magGroup;
       const boltGroup = fallback.userData.boltGroup;
       const flashMesh = fallback.userData.flashMesh;
@@ -5568,25 +5650,84 @@ export function createWeaponRuntime(config) {
       };
       GA.rig(group, weaponId, weapon, spec.rig, isLite);
 
+      let core = null;
       loadIntegratedWeaponAsset(spec.folder, spec.body).then(async (asset) => {
         if (group.userData.disposed) return;
-        const core = cloneIntegratedWeaponAsset(asset, spec.root, weaponId, isLite);
+        core = cloneIntegratedWeaponAsset(asset, spec.root, weaponId, isLite);
         core.rotation.y = Math.PI / 2;
+        core.visible = false;
         group.add(core);
         group.userData.integratedCore = core;
 
-        const muzzleSocket = core.getObjectByName(spec.muzzle);
-        if (!muzzleSocket) throw new Error(`${weaponId} model is missing muzzle socket "${spec.muzzle}".`);
-        group.userData.shotOrigin = muzzleSocket;
-        group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
-        core.updateWorldMatrix(true, true);
-        group.updateWorldMatrix(true, false);
-        muzzleSocket.getWorldPosition(group.userData.muzzle);
-        group.worldToLocal(group.userData.muzzle);
-        flashMesh.position.copy(group.userData.muzzle).add(new THREE.Vector3(0, 0, -0.06));
-        fallback.visible = false;
-        boltGroup.clear();
-        boltGroup.visible = false;
+        const mods = attachmentFor(weaponId);
+        const support = ATTACHMENT_SUPPORT[weaponId];
+        const barrelInfo = support.barrels.includes(mods.barrel) ? parts.barrels[mods.barrel] : null;
+        const muzzleInfo = support.muzzles?.includes(mods.muzzle) ? parts.muzzles[mods.muzzle] : null;
+        const stockInfo = support.stocks?.includes(mods.stock) ? parts.stocks[mods.stock] : null;
+        const triggerInfo = support.triggers?.includes(mods.trigger) ? parts.triggers[mods.trigger] : null;
+        const magazineInfo = spec.magazines?.[capacity];
+        if (!magazineInfo) throw new Error(`${weaponId} has no magazine model for ${capacity} rounds.`);
+        const loadPart = (info) => info ? loadIntegratedWeaponAsset(parts.folder, info[0]) : Promise.resolve(null);
+        const [barrelAsset, muzzleAsset, stockAsset, triggerAsset, magazineAsset] = await Promise.all([
+          loadPart(barrelInfo), loadPart(muzzleInfo), loadPart(stockInfo), loadPart(triggerInfo),
+          loadIntegratedWeaponAsset(spec.folder, magazineInfo[0])
+        ]);
+        if (group.userData.disposed) return;
+
+        const barrelSocket = core.getObjectByName('Socket_Barrel');
+        const defaultBarrel = core.getObjectByName(parts.defaultBarrel);
+        if (!barrelSocket || !defaultBarrel) throw new Error(`${weaponId} model is missing its barrel socket or default barrel.`);
+        let muzzleSocket;
+        if (barrelInfo) {
+          defaultBarrel.visible = false;
+          const barrel = cloneIntegratedWeaponAsset(barrelAsset, barrelInfo[1], `${weaponId} barrel`, isLite);
+          barrelSocket.add(barrel);
+          muzzleSocket = barrel.getObjectByName(barrelInfo[2]);
+          if (!muzzleSocket) throw new Error(`${weaponId} barrel is missing muzzle socket "${barrelInfo[2]}".`);
+        } else {
+          muzzleSocket = core.getObjectByName(spec.muzzle);
+        }
+        if (!muzzleSocket) throw new Error(`${weaponId} model is missing muzzle socket.`);
+        if (muzzleInfo) {
+          const muzzle = cloneIntegratedWeaponAsset(muzzleAsset, muzzleInfo[1], `${weaponId} muzzle`, isLite);
+          muzzleSocket.add(muzzle);
+        }
+
+        if (stockInfo) {
+          const stockSocket = core.getObjectByName('Socket_Stock');
+          const defaultStock = parts.defaultStock && core.getObjectByName(parts.defaultStock);
+          if (!stockSocket || !defaultStock) throw new Error(`${weaponId} model is missing its stock socket or default stock.`);
+          defaultStock.visible = false;
+          stockSocket.add(cloneIntegratedWeaponAsset(stockAsset, stockInfo[1], `${weaponId} stock`, isLite));
+        }
+        if (triggerInfo) {
+          const triggerSocket = core.getObjectByName('Socket_TriggerGroup');
+          if (!triggerSocket) throw new Error(`${weaponId} model is missing Socket_TriggerGroup.`);
+          triggerSocket.add(cloneIntegratedWeaponAsset(triggerAsset, triggerInfo[1], `${weaponId} trigger`, isLite));
+        }
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        if (!magazineSocket) throw new Error(`${weaponId} model is missing Socket_Magazine.`);
+        const magazine = cloneIntegratedWeaponAsset(magazineAsset, magazineInfo[1], `${weaponId} magazine`, isLite);
+        if (magGroup.parent) magGroup.parent.remove(magGroup);
+        magGroup.clear();
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+        magGroup.scale.set(1, 1, 1);
+        magGroup.add(magazine);
+        magazineSocket.add(magGroup);
+        group.userData.integratedMagazine = magazine;
+        const rounds = [];
+        magazine.traverse((node) => {
+          const match = node.name?.match(/VisRound_(\d+)$/);
+          if (match) rounds.push({ node, index: Number(match[1]) });
+        });
+        rounds.sort((a, b) => a.index - b.index);
+        group.userData.integratedMagazineState = {
+          capacity,
+          rounds: rounds.map((round) => round.node)
+        };
+        updateIntegratedMagazine(group, group.userData.lastAmmo ?? capacity);
 
         const mixer = new THREE.AnimationMixer(core);
         group.userData.weaponMixer = mixer;
@@ -5598,39 +5739,42 @@ export function createWeaponRuntime(config) {
           requiredClips.map((name) => [name, mixer.clipAction(clips.get(name))])
         );
 
-        const magazineInfo = spec.magazines?.[capacity] || spec.magazines?.[spec.defaultMag];
-        if (magazineInfo) {
-          const magazineSocket = core.getObjectByName('Socket_Magazine');
-          if (!magazineSocket) throw new Error(`${weaponId} model is missing Socket_Magazine.`);
-          const magazineAsset = await loadIntegratedWeaponAsset(spec.folder, magazineInfo[0]);
-          if (group.userData.disposed) return;
-          const magazine = cloneIntegratedWeaponAsset(magazineAsset, magazineInfo[1], `${weaponId} magazine`, isLite);
-          const oldParent = magGroup.parent;
-          if (oldParent) oldParent.remove(magGroup);
-          magGroup.clear();
-          magGroup.position.set(0, 0, 0);
-          magGroup.rotation.set(0, 0, 0);
-          magGroup.scale.set(1, 1, 1);
-          magGroup.add(magazine);
-          magazineSocket.add(magGroup);
-          group.userData.integratedMagazine = magazine;
-          const rounds = [];
-          magazine.traverse((node) => {
-            const match = node.name?.match(/VisRound_(\d+)$/);
-            if (match) rounds.push({ node, index: Number(match[1]) });
-          });
-          rounds.sort((a, b) => a.index - b.index);
-          group.userData.integratedMagazineState = {
-            capacity,
-            rounds: rounds.map((round) => round.node)
-          };
-          updateIntegratedMagazine(group, group.userData.lastAmmo ?? capacity);
-        } else {
-          magGroup.clear();
-          magGroup.visible = false;
+        const sightId = support.sights.includes(mods.sight) ? mods.sight : 'iron';
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        else {
+          const ironSight = core.getObjectByName('Socket_ADS_IronSight');
+          if (ironSight) {
+            group.updateWorldMatrix(true, true);
+            group.userData.adsPosition = group.worldToLocal(ironSight.getWorldPosition(new THREE.Vector3()));
+            group.userData.adsY = -group.userData.adsPosition.y;
+          }
         }
+        if (support.grips?.includes(mods.grip) && otherAttachmentModels.grips[mods.grip]) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laserId || mods.laser, stats, isLite, [0, 0, 0]);
+        if (stats.flashlight) mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', stats.flashlightId || mods.flashlight, stats, isLite, [0, 0, 0]);
+
+        group.userData.shotOrigin = muzzleSocket;
+        group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        core.updateWorldMatrix(true, true);
+        group.updateWorldMatrix(true, false);
+        muzzleSocket.getWorldPosition(group.userData.muzzle);
+        group.worldToLocal(group.userData.muzzle);
+        flashMesh.position.copy(group.userData.muzzle).add(new THREE.Vector3(0, 0, -0.06));
+        boltGroup.clear();
+        boltGroup.visible = false;
+        core.visible = true;
+        fallback.visible = false;
+        fallback.userData.disposed = true;
       }).catch((error) => {
-        if (!group.userData.disposed) console.error(`${weaponId} GLB integration failed:`, error);
+        if (!group.userData.disposed) {
+          group.userData.loadError = error;
+          if (core) core.visible = false;
+          console.error(`${weaponId} GLB integration failed:`, error);
+        }
       });
       return group;
     }
