@@ -2,7 +2,7 @@
   const sights = [
     {id:'iron',label:'ศูนย์เล็งเริ่มต้น',zoom:1.15,price:0},
     {id:'red-dot',label:'เรดด็อท',zoom:1.35,price:60},
-    ...[2,3,4,5,6,7,8,10,12,16,20,24,32].map(zoom=>({id:`${zoom}x`,label:`สโคป x${zoom} (ล็อกระยะ)`,zoom,price:zoom<=4?80:zoom<=8?120:zoom<=16?180:240})),
+    ...[2,3,4,5,6,7,8,10,12,16,20,24,32].map(zoom=>({id:`${zoom}x`,label:`สโคป x${zoom} (กำลังขยายเริ่มต้น)`,zoom,price:zoom<=4?80:zoom<=8?120:zoom<=16?180:240})),
     {id:'v1-4',label:'สโคปซูมได้ x1–4',zoom:1.5,min:1,max:4,price:130},
     {id:'v2-6',label:'สโคปซูมได้ x2–6',zoom:2,min:2,max:6,price:150},
     {id:'v3-9',label:'สโคปซูมได้ x3–9',zoom:3,min:3,max:9,price:170},

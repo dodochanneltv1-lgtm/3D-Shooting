@@ -11,7 +11,7 @@ window.NEW_WEAPON_DATA = {
     m200: {base:'sr_l115',name:'M200 Intervention',category:'สไนเปอร์ระยะไกล',dmg:125,rpm:40,mag:7,recoil:1.3,color:0x3b4a38,desc:'กระสุน .408 แรงถีบสูงมาก'},
     barrett: {base:'sr_l115',name:'Barrett M82',category:'สไนเปอร์ .50 กึ่งอัตโนมัติ',dmg:135,rpm:70,mag:10,boltCycle:1.45,auto:false,recoil:1.0,reloadTime:3.4,moveSpeed:1.78,color:0x4b5563,desc:'กระสุน .50 BMG แรงถีบสูงสุดในกลุ่ม'},
     vector_dual: {base:'smg_kriss',name:'Vector คู่ (Akimbo)',category:'ปืนกลมือ (พกคู่)',dmg:16,rpm:1400,mag:100,reloadTime:2.4,spread:0.05,recoil:0.022,moveSpeed:1.94,dual:true,splitTo:'vector',color:0x1f2937,desc:'ถือ Vector 2 กระบอก กระบอกละ 50 นัด ยิงรัวมาก คุมยากขึ้น'},
-    dual_glock: {base:'p_glock',name:'Glock คู่',category:'ปืนพกคู่',dmg:15,rpm:200,mag:36,reloadTime:2.6,spread:0.06,recoil:0.015,moveSpeed:1.0,dual:true,splitTo:'p_glock',color:0x1e293b,desc:'ปืนพก 2 กระบอก แรงดีดและการกระจายสูงขึ้น'},
+    dual_glock: {base:'p_glock',name:'Glock คู่',category:'ปืนพกคู่',dmg:9,rpm:480,mag:36,reloadTime:2.6,spread:0.06,recoil:0.04,moveSpeed:1.0,dual:true,splitTo:'p_glock',color:0x1e293b,desc:'ถือสองกระบอก ยิงสลับมือ แม็กใหญ่แต่ดาเมจและความแม่นยำต่ำลง'},
     spin_usp: {base:'p_usp',name:'USP ซองควง',category:'ปืนพก (ควงซอง)',dmg:31,rpm:320,mag:12,reloadTime:1.8,recoil:0.011,spread:0.011,spin:true,color:0x475569,desc:'ปืนพก 9mm แรงดีดปานกลาง'},
     dual_blades: {base:'m_knife',name:'ดาบคู่',category:'ดาบคู่',dmg:42,heavyDmg:88,range:3.5,rpm:260,moveSpeed:1.2,dual:true,splitTo:'m_knife',color:0xcbd5e1,desc:'ฟันไวสองมือ'},
     revolver: {base:'p_deagle',name:'Magnum Revolver',category:'ปืนลูกโม่',dmg:68,rpm:105,mag:6,reloadTime:3.2,spread:0.018,recoil:0.019,moveSpeed:1.03,color:0x94a3b8,desc:'ลูกโม่ .44 Magnum แรงถีบหนัก ยิงช้า'},

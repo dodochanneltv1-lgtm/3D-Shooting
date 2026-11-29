@@ -1,4 +1,43 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const VEHICLE_MODEL_OVERRIDES = { sc_phantom: 'sc_phantom0.glb' };
+const vehicleAssetPromises = new Map();
+
+function loadVehicleModelAsset(id) {
+  if (!vehicleAssetPromises.has(id)) {
+    const file = VEHICLE_MODEL_OVERRIDES[id] || `${id}.glb`;
+    const url = new URL(`./GLB/Cars/${file}`, import.meta.url);
+    const promise = new GLTFLoader().loadAsync(url.href).then((asset) => {
+      if (!asset.scene.getObjectByName(id)) throw new Error(`Vehicle GLB "${file}" is missing root "${id}".`);
+      return asset;
+    }).catch((error) => {
+      vehicleAssetPromises.delete(id);
+      throw error;
+    });
+    vehicleAssetPromises.set(id, promise);
+  }
+  return vehicleAssetPromises.get(id);
+}
+
+function setFlatTireVisual(wheel, mats) {
+  if (!wheel) return;
+  if (wheel.glbWheel) {
+    wheel.glbWheel.scale.set(0.86, 1, 0.86);
+  } else {
+    wheel.tireMesh.material = mats.shreddedTire;
+    wheel.tireMesh.scale.set(0.86, 1, 0.86);
+  }
+}
+
+function setDestroyedVehicleVisual(model) {
+  model.paintMat.color.setHex(0x231f1e);
+  model.paintMat.roughness = 0.96;
+  for (const material of model.bodyMaterials) {
+    if (material.color) material.color.setHex(0x231f1e);
+    if (material.roughness !== undefined) material.roughness = 0.96;
+  }
+}
 
 // ============================================================================
 // 1. VEHICLE SPECIFICATIONS (16 Models: 4 Super, 4 Sport, 3 Moto, 3 Offroad, 2 EV)
@@ -1387,7 +1426,17 @@ export function buildVehicleModel(spec, mats = createCarMaterials()) {
   spot.target = spotTarget;
   lights.spot = spot;
 
-  return {
+  const fallbackVisual = new THREE.Group();
+  for (const child of [...chassis.children]) {
+    if (child !== spot && child !== spotTarget) fallbackVisual.add(child);
+  }
+  chassis.add(fallbackVisual);
+  const functionalParts = [...lights.head, ...lights.tail, ...lights.reverse, ...flames, wingMesh, steeringWheel, doorLeft, doorRight];
+  for (const part of functionalParts) {
+    if (part?.parent === fallbackVisual) chassis.add(part);
+  }
+
+  const model = {
     root,
     pitchGroup,
     chassis,
@@ -1398,8 +1447,72 @@ export function buildVehicleModel(spec, mats = createCarMaterials()) {
     steeringWheel,
     doorLeft,
     doorRight,
-    paintMat
+    paintMat,
+    fallbackVisual,
+    bodyMaterials: [],
+    destroyed: false,
+    disposed: false,
+    usingGlb: false
   };
+  loadVehicleModelAsset(spec.id).then((asset) => {
+    if (model.disposed) return;
+    const source = asset.scene.getObjectByName(spec.id);
+    const vehicleRoot = source.clone(true);
+    vehicleRoot.position.set(0, 0, 0);
+    vehicleRoot.rotation.set(0, Math.PI, 0);
+    vehicleRoot.scale.set(1, 1, 1);
+    const materialClones = new Map();
+    vehicleRoot.traverse((node) => {
+      if (!node.isMesh) return;
+      const cloneMaterial = (material) => {
+        if (!materialClones.has(material)) materialClones.set(material, material.clone());
+        return materialClones.get(material);
+      };
+      node.material = Array.isArray(node.material) ? node.material.map(cloneMaterial) : cloneMaterial(node.material);
+      node.castShadow = true;
+      node.receiveShadow = true;
+    });
+
+    const chassisModel = vehicleRoot.getObjectByName(`${spec.id}_Chassis`);
+    if (!chassisModel) throw new Error(`Vehicle GLB "${spec.id}" is missing its chassis mesh.`);
+    const wheelNames = spec.isMoto ? ['F', 'R'] : ['FL', 'FR', 'RL', 'RR'];
+    for (let index = 0; index < wheels.length; index++) {
+      const wheelNode = vehicleRoot.getObjectByName(`${spec.id}_Wheel_${wheelNames[index]}`);
+      if (!wheelNode) throw new Error(`Vehicle GLB "${spec.id}" is missing wheel ${wheelNames[index]}.`);
+      wheelNode.parent.remove(wheelNode);
+      wheelNode.position.set(0, 0, 0);
+      wheelNode.rotation.set(0, Math.PI, 0);
+      wheelNode.scale.set(1, 1, 1);
+      const wheel = wheels[index];
+      wheel.glbWheel = wheelNode;
+      wheel.spinGroup.add(wheelNode);
+      for (const child of wheel.spinGroup.children) if (child !== wheelNode) child.visible = false;
+      for (const child of wheel.steerGroup.children) if (child !== wheel.spinGroup) child.visible = false;
+      if (wheel.flat) setFlatTireVisual(wheel, mats);
+    }
+
+    chassis.add(vehicleRoot);
+    model.fallbackVisual.visible = false;
+    if (model.wingMesh) model.wingMesh.visible = false;
+    if (model.steeringWheel) model.steeringWheel.visible = false;
+    if (model.doorLeft) model.doorLeft.visible = false;
+    if (model.doorRight) model.doorRight.visible = false;
+    model.doorLeft = null;
+    model.doorRight = null;
+    model.wingMesh = vehicleRoot.getObjectByName(`${spec.id}_ActiveWing`) || null;
+    if (model.wingMesh) model.wingMesh.userData.carBaseY = model.wingMesh.position.y;
+    model.steeringWheel = vehicleRoot.getObjectByName(`${spec.id}_${spec.isMoto ? 'SteeringFork' : 'SteeringWheel'}`) || null;
+    vehicleRoot.traverse((node) => {
+      if (!node.isMesh) return;
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      for (const material of materials) model.bodyMaterials.push(material);
+    });
+    model.usingGlb = true;
+    if (model.destroyed) setDestroyedVehicleVisual(model);
+  }).catch((error) => {
+    console.error(`Finished vehicle model "${spec.id}" failed to load; keeping procedural fallback.`, error);
+  });
+  return model;
 }
 
 // ============================================================================
@@ -1555,8 +1668,7 @@ export class VehicleInstance {
     w.hp = Math.max(0, w.hp - dmg);
     if (w.hp <= 0) {
       w.flat = true;
-      w.tireMesh.material = this.mats.shreddedTire;
-      w.tireMesh.scale.set(0.86, 1, 0.86);
+      setFlatTireVisual(w, this.mats);
       return true; // Tire just blew out!
     }
     return false;
@@ -1567,10 +1679,10 @@ export class VehicleInstance {
     this.hp = Math.max(0, this.hp - dmg);
     if (this.hp <= 0) {
       this.destroyed = true;
+      this.model.destroyed = true;
       this.throttle = 0;
       this.brake = 1;
-      this.model.paintMat.color.setHex(0x231f1e);
-      this.model.paintMat.roughness = 0.96;
+      setDestroyedVehicleVisual(this.model);
       this.headlightsOn = false;
       return true; // Vehicle just exploded!
     }
@@ -1883,7 +1995,7 @@ export class VehicleInstance {
     if (this.model.wingMesh) {
       const speedLift = Math.min(0.22, Math.max(0, (this.kmh - 70) / 180) * 0.22);
       const airbrake = (this.brake > 0.2 || (this.throttle < -0.1 && vFwd > 5)) ? 0.34 : 0;
-      const baseWingY = (spec.category === 'offroad' ? spec.wheelRadius + 0.34 : spec.wheelRadius * 0.78 + 0.24) + (spec.category === 'supercar' ? 0.38 : 0.48) * 0.56;
+      const baseWingY = this.model.wingMesh.userData.carBaseY ?? ((spec.category === 'offroad' ? spec.wheelRadius + 0.34 : spec.wheelRadius * 0.78 + 0.24) + (spec.category === 'supercar' ? 0.38 : 0.48) * 0.56);
       this.model.wingMesh.position.y += (baseWingY + speedLift - this.model.wingMesh.position.y) * Math.min(1, dt * 6);
       this.model.wingMesh.rotation.x += (airbrake - this.model.wingMesh.rotation.x) * Math.min(1, dt * 10);
     }
@@ -2485,14 +2597,13 @@ export function createVehicleSystem(scene, ctx = {}) {
         wheel.hp = Math.max(0, Math.min(100, Number(wheelState.hp) || 0));
         if (wheelState.flat && !wheel.flat) {
           wheel.flat = true;
-          wheel.tireMesh.material = vehicle.mats.shreddedTire;
-          wheel.tireMesh.scale.set(0.86, 1, 0.86);
+          setFlatTireVisual(wheel, vehicle.mats);
           soundEngine.playTireBlowout(vehicle.pos, listener);
         }
       }
       if (vehicle.destroyed) {
-        vehicle.model.paintMat.color.setHex(0x231f1e);
-        vehicle.model.paintMat.roughness = 0.96;
+        vehicle.model.destroyed = true;
+        setDestroyedVehicleVisual(vehicle.model);
       }
       vehicle.updateAnimations(dt, now, forwardSpeed, 0, 0, env);
     }
@@ -2504,6 +2615,7 @@ export function createVehicleSystem(scene, ctx = {}) {
     const geometries = new Set([fxGeo]);
     const materials = new Set();
     for (const item of [...vehicles, ...stations, ...fxParticles.map((particle) => ({ mesh: particle.mesh }))]) {
+      if (item.model) item.model.disposed = true;
       const root = item.root || item.mesh;
       if (!root) continue;
       scene.remove(root);

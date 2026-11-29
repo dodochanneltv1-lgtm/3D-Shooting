@@ -1,4 +1,15 @@
 import * as THREE from 'three';
+import {
+  VerletClothSheet as WearableVerletClothSheet,
+  UnifiedVerletShirt,
+  buildBodyCollisionData,
+  createClothMaterial,
+  createWearableBodysuit,
+  createWearableCoat,
+  createWearableSleeves,
+  createContouredArmor
+} from './WearableClothSystem.js';
+import { createWearablePants } from './UnifiedVerletPants.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
@@ -85,14 +96,54 @@ export const FEMALE_HAIRSTYLES = [
   { id: 'ponytail',   label: 'หางม้าหนา 9 ช่อ + หน้าม้า & ข้างแก้ม (Physics)' },
   { id: 'twin_tails', label: 'ทวินเทลคู่หนา 12 ช่อ + หน้าม้า (Physics)' },
   { id: 'long_wave',  label: 'ผมยาวสยายหนาเต็มแผ่นหลัง (Cloth Physics)' },
-  { id: 'bob_cut',    label: 'ผมบ๊อบสั้นหนาคลุมรอบหัว (Cloth Physics)' }
+  { id: 'bob_cut',    label: 'ผมบ๊อบสั้นหนาคลุมรอบหัว (Cloth Physics)' },
+  { id: 'layered_cascade', label: 'ผมยาวเลเยอร์หนาเป็นชั้น (Physics)' },
+  { id: 'side_braid', label: 'ผมเปียข้างหนาหลายชั้น (Physics)' }
 ];
 
 export const MALE_HAIRSTYLES = [
   { id: 'helmet',     label: 'หมวกเหล็กยุทธวิธี + แว่นโค้ง' },
   { id: 'undercut',   label: 'ผมรองทรง Undercut หนา + หูฟัง' },
   { id: 'spiky',      label: 'ผมตั้งหนาหลายชั้น (Spiky Action)' },
-  { id: 'buzz_beret', label: 'หมวกเบเรต์หน่วยรบพิเศษ' }
+  { id: 'buzz_beret', label: 'หมวกเบเรต์หน่วยรบพิเศษ' },
+  { id: 'layered_quiff', label: 'ผมทรงควิฟหนา ซอยเป็นชั้น' },
+  { id: 'textured_medium', label: 'ผมยาวปานกลางเลเยอร์หนา (Physics)' }
+];
+
+export const CHARACTER_INNERWEAR = [
+  { id: 'none', label: 'ไม่ใส่เสื้อชั้นใน' },
+  { id: 'combat_shirt', label: 'เสื้อสนาม' },
+  { id: 'thermal_base', label: 'เสื้อชั้นในกันหนาว' },
+  { id: 'sleeveless_base', label: 'เสื้อแขนกุด' },
+  { id: 'crop_top', label: 'เสื้อครอปโชว์หน้าท้อง' }
+];
+
+export const CHARACTER_OUTERWEAR = [
+  { id: 'plate_carrier', label: 'เสื้อเกราะ / Plate Carrier' },
+  { id: 'field_jacket', label: 'แจ็กเก็ตสนาม (ฟิสิกส์ผ้า)' },
+  { id: 'long_coat', label: 'โค้ทยาว (ฟิสิกส์ผ้า)' },
+  { id: 'ghillie_poncho', label: 'ผ้าคลุมพราง (ฟิสิกส์ผ้า)' },
+  { id: 'none', label: 'ไม่ใส่เสื้อคลุม' }
+];
+
+export const CHARACTER_LEGWEAR = [
+  { id: 'none', label: 'ไม่ใส่ถุงเท้า / ปลอกขา' },
+  { id: 'field_socks', label: 'ถุงเท้าสนาม' },
+  { id: 'knee_socks', label: 'ถุงเท้ายาว' },
+  { id: 'armored_gaiters', label: 'ปลอกแขนขาเสริมเกราะ' }
+];
+
+export const FEMALE_BOTTOMS = [
+  { id: 'none', label: 'ไม่ใส่กางเกง / กระโปรง' },
+  { id: 'cargo_pants', label: 'กางเกงขาสั้นคาร์โก้' },
+  { id: 'reinforced_pants', label: 'กางเกงเสริมสนับเข่า' },
+  { id: 'combat_skirt', label: 'กระโปรงยุทธวิธี (ฟิสิกส์ผ้า)' }
+];
+
+export const MALE_BOTTOMS = [
+  { id: 'none', label: 'ไม่ใส่กางเกง' },
+  { id: 'cargo_pants', label: 'กางเกงขาสั้นคาร์โก้' },
+  { id: 'reinforced_pants', label: 'กางเกงเสริมสนับเข่า' }
 ];
 
 export const FEMALE_OUTFITS = [
@@ -149,7 +200,34 @@ export const CHARACTER_PROFILES = {
   }
 };
 
+let fabricBumpMap = null;
+function getFabricBumpMap() {
+  if (fabricBumpMap) return fabricBumpMap;
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const warp = Math.sin((x + (y % 2) * 0.5) * Math.PI / 2);
+      const weft = Math.cos(y * Math.PI / 2);
+      const height = Math.round(128 + warp * 5 + weft * 5);
+      const i = (y * size + x) * 4;
+      data[i] = height;
+      data[i + 1] = height;
+      data[i + 2] = height;
+      data[i + 3] = 255;
+    }
+  }
+  fabricBumpMap = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  fabricBumpMap.wrapS = fabricBumpMap.wrapT = THREE.RepeatWrapping;
+  fabricBumpMap.magFilter = THREE.LinearFilter;
+  fabricBumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  fabricBumpMap.repeat.set(2, 2);
+  fabricBumpMap.needsUpdate = true;
+  return fabricBumpMap;
+}
+
 function createCharacterMaterials(team = 'red', gender = 'male') {
+  const fabricBump = getFabricBumpMap();
   const palette = team === 'blue'
     ? {
         armor: 0x2563eb,
@@ -182,12 +260,15 @@ function createCharacterMaterials(team = 'red', gender = 'male') {
 
   return {
     skin: new THREE.MeshStandardMaterial({ color: gender === 'female' ? 0xe8beaa : 0xd9a98b, roughness: 0.66 }),
-    innerShirt: new THREE.MeshStandardMaterial({ color: palette.innerShirt, roughness: 0.72 }),
-    cloth: new THREE.MeshStandardMaterial({ color: palette.cloth, roughness: 0.78 }),
-    pants: new THREE.MeshStandardMaterial({ color: palette.pants, roughness: 0.84 }),
+    innerShirt: new THREE.MeshStandardMaterial({ color: palette.innerShirt, roughness: 0.94, metalness: 0, bumpMap: fabricBump, bumpScale: 0.026 }),
+    cloth: new THREE.MeshStandardMaterial({ color: palette.cloth, roughness: 0.96, metalness: 0, bumpMap: fabricBump, bumpScale: 0.03 }),
+    pants: new THREE.MeshStandardMaterial({ color: palette.pants, roughness: 0.96, metalness: 0, bumpMap: fabricBump, bumpScale: 0.03 }),
+    legwear: new THREE.MeshStandardMaterial({ color: new THREE.Color(palette.pants).lerp(new THREE.Color(palette.cloth), 0.32), roughness: 0.96, metalness: 0, bumpMap: fabricBump, bumpScale: 0.026 }),
     armor: new THREE.MeshStandardMaterial({ color: palette.armor, roughness: 0.44, metalness: 0.24, side: THREE.DoubleSide }),
     accent: new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.42, metalness: 0.35, side: THREE.DoubleSide }),
-    coat: new THREE.MeshStandardMaterial({ color: palette.coat, roughness: 0.76, side: THREE.DoubleSide }),
+    coat: new THREE.MeshStandardMaterial({ color: palette.coat, roughness: 0.96, metalness: 0, bumpMap: fabricBump, bumpScale: 0.032, side: THREE.DoubleSide }),
+    bodysuitCloth: createClothMaterial(-1, 0.88, fabricBump),
+    coatCloth: createClothMaterial(-4, 0.92, fabricBump),
     darkGear: new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.62, metalness: 0.3 }),
     visor: new THREE.MeshStandardMaterial({ color: palette.visor, roughness: 0.18, metalness: 0.85 }),
     hair: new THREE.MeshStandardMaterial({ color: gender === 'female' ? 0x281812 : 0x1f1713, roughness: 0.80, side: THREE.DoubleSide }),
@@ -197,7 +278,18 @@ function createCharacterMaterials(team = 'red', gender = 'male') {
     eyePupil: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2 }),
     medkit: new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 }),
     // matte fabric for skirts: no metalness, high roughness; colour comes from per-vertex colours
-    skirtFabric: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.93, metalness: 0.0, side: THREE.DoubleSide, vertexColors: true }),
+    skirtFabric: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.96,
+      metalness: 0.0,
+      bumpMap: fabricBump,
+      bumpScale: 0.026,
+      side: THREE.DoubleSide,
+      vertexColors: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3
+    }),
     skirtBelt: new THREE.MeshStandardMaterial({ color: new THREE.Color(palette.armor).multiplyScalar(0.42), roughness: 0.7, metalness: 0.05 }),
     palette
   };
@@ -230,18 +322,18 @@ class BustPuddingPhysics {
   constructor() {
     this.k = 170;
     this.c = 17.0;
-    this.left = { pos: V3(), vel: V3(), compress: 0 };
-    this.right = { pos: V3(), vel: V3(), compress: 0 };
+    this.left = { pos: V3(), vel: V3(), compress: 0, pressNormal: V3(0, 0, 1) };
+    this.right = { pos: V3(), vel: V3(), compress: 0, pressNormal: V3(0, 0, 1) };
     this.init = false;
     this.prevChestPos = V3();
     this.prevChestVel = V3();
     this.breathPhase = Math.random() * Math.PI * 2;
-    this.pressPush = { L: V3(), R: V3(), cL: 0, cR: 0 };
+    this.pressPush = { L: V3(), R: V3(), cL: 0, cR: 0, nL: V3(0, 0, 1), nR: V3(0, 0, 1) };
   }
 
   addImpulse(ix, iy, iz, side = 0) {
-    if (side <= 0) { this.left.vel.x += ix * 0.92; this.left.vel.y += iy; this.left.vel.z += iz; }
-    if (side >= 0) { this.right.vel.x += ix * 1.08; this.right.vel.y += iy * 0.95; this.right.vel.z += iz; }
+    if (side <= 0) { this.left.vel.x += ix; this.left.vel.y += iy; this.left.vel.z += iz; }
+    if (side >= 0) { this.right.vel.x += ix; this.right.vel.y += iy; this.right.vel.z += iz; }
   }
 
   step(dt, chestBone) {
@@ -274,8 +366,11 @@ class BustPuddingPhysics {
 
     const sub = Math.max(1, Math.min(4, Math.ceil(dt / 0.008)));
     const h = dt / sub;
-    const solve = (node, fx, fy, fz, press, targetCompress) => {
+    const solve = (node, fx, fy, fz, press, targetCompress, pressNormal) => {
       node.compress = damp(node.compress, targetCompress, 26, dt);
+      if (targetCompress > 0.001 && pressNormal.lengthSq() > 1e-6) {
+        node.pressNormal.lerp(pressNormal, clamp(dt * 30, 0, 1)).normalize();
+      }
       for (let i = 0; i < sub; i++) {
         const ax = -this.k * node.pos.x - this.c * node.vel.x + fx * 0.72 + press.x;
         const ay = -this.k * node.pos.y - this.c * node.vel.y + fy * 0.92 + press.y;
@@ -290,8 +385,8 @@ class BustPuddingPhysics {
       press.set(0, 0, 0);
     };
 
-    solve(this.left, fLocal.x, fLocal.y, fLocal.z, this.pressPush.L, this.pressPush.cL);
-    solve(this.right, fLocal.x * 0.94, fLocal.y * 1.06, fLocal.z, this.pressPush.R, this.pressPush.cR);
+    solve(this.left, fLocal.x, fLocal.y, fLocal.z, this.pressPush.L, this.pressPush.cL, this.pressPush.nL);
+    solve(this.right, fLocal.x, fLocal.y, fLocal.z, this.pressPush.R, this.pressPush.cR, this.pressPush.nR);
     this.pressPush.cL = 0;
     this.pressPush.cR = 0;
   }
@@ -448,6 +543,21 @@ class VerletClothSheet {
 
   _rememberSpheres(src) {
     for (let k = 0; k < src.length; k++) this._prevC[k].copy(src[k].c);
+  }
+
+  snapToPose() {
+    this.anchorBone.updateWorldMatrix(true, false);
+    const anchorWorld = this.anchorBone.matrixWorld;
+    for (let i = 0; i < this.pts.length; i++) {
+      const target = this.restLocal[i].clone().applyMatrix4(anchorWorld);
+      this.pts[i].copy(target);
+      this.old[i].copy(target);
+      this._tgtW[i].copy(target);
+    }
+    this._prevAnchorInverse.copy(anchorWorld).invert();
+    this._anchorFrameReady = true;
+    this.init = true;
+    this.syncVisuals();
   }
 
   // Keeps only the spheres this sheet cares about (e.g. a skirt ignores arms / head) and scales their
@@ -859,27 +969,56 @@ class VerletStrand {
 // 3. BUILD ARTICULATED CHARACTER
 // ============================================================================
 export function createArticulatedCharacter({
-  gender = 'male', team = 'red', hairstyle = null, outfit = null, weaponId = 'ar_aug', castShadow = true, buildWeaponFn = null
+  gender = 'male', team = 'red', hairstyle = null, outfit = null,
+  innerwear = null, outerwear = null, legwear = null, bottom = null,
+  weaponId = 'ar_aug', castShadow = true, buildWeaponFn = null
 } = {}) {
   const prof = CHARACTER_PROFILES[gender] || CHARACTER_PROFILES.male;
   const chosenHair = hairstyle || (prof.gender === 'female' ? 'ponytail' : 'helmet');
   const chosenOutfit = outfit || (prof.gender === 'female' ? 'tactical_suit' : 'specops_vest');
+  const hasModularClothes = [innerwear, outerwear, legwear, bottom].some(value => typeof value === 'string');
+  const chosenInnerwear = innerwear || 'combat_shirt';
+  const chosenOuterwear = outerwear || 'plate_carrier';
+  const chosenLegwear = legwear || 'field_socks';
+  const chosenBottom = bottom || 'cargo_pants';
+  const hasUnifiedPants = chosenBottom === 'cargo_pants' || chosenBottom === 'reinforced_pants';
   const mats = createCharacterMaterials(team, prof.gender);
+  if (chosenInnerwear === 'thermal_base') mats.innerShirt.color.multiplyScalar(0.72);
+  if (chosenInnerwear === 'sleeveless_base') mats.innerShirt.color.multiplyScalar(0.88);
+  if (chosenBottom === 'reinforced_pants') mats.pants.color.multiplyScalar(0.82);
+  if (chosenLegwear === 'knee_socks') mats.legwear.color.multiplyScalar(0.82);
+  if (chosenLegwear === 'armored_gaiters') mats.legwear.color.multiplyScalar(0.70);
   const root = new THREE.Group();
   root.rotation.order = 'YXZ';
+  const clothingParts = {
+    innerwear: { torso: new THREE.Group(), waist: new THREE.Group(), arms: [] },
+    outerwear: new THREE.Group(),
+    legwear: [],
+    bottom: { pelvis: new THREE.Group(), legs: [] }
+  };
 
   // ---- HIPS ----
+  const hasAnyTorsoGear = chosenInnerwear !== 'none' || chosenOuterwear !== 'none';
+  const hasAnyPelvisGear = chosenBottom !== 'none' || chosenOuterwear === 'plate_carrier';
+  const pelVisW = hasAnyPelvisGear ? prof.pelvisW - 0.022 : prof.pelvisW;
+  const pelVisD = hasAnyPelvisGear ? prof.pelvisD - 0.018 : prof.pelvisD;
   const hips = new THREE.Group();
   hips.position.set(0, prof.hipY, 0);
-  hips.add(
-    makeMesh(new THREE.BoxGeometry(prof.pelvisW, prof.pelvisH, prof.pelvisD), mats.pants, 0, 0.02, 0, castShadow),
-    makeMesh(new THREE.BoxGeometry(prof.pelvisW + 0.032, 0.055, prof.pelvisD + 0.032), mats.darkGear, 0, 0.068, 0, castShadow),
-    makeMesh(new THREE.BoxGeometry(0.08, 0.058, 0.03), mats.accent, 0, 0.068, -prof.pelvisD * 0.56, false)
-  );
+  hips.add(makeMesh(new THREE.BoxGeometry(pelVisW, prof.pelvisH - 0.008, pelVisD), mats.skin, 0, 0.02, 0, castShadow));
+  hips.add(clothingParts.bottom.pelvis);
+  clothingParts.bottom.pelvis.visible = chosenBottom !== 'none' && !hasUnifiedPants;
+  if (chosenBottom !== 'none' && !hasUnifiedPants) {
+    clothingParts.bottom.pelvis.add(makeMesh(
+      new THREE.BoxGeometry(prof.pelvisW + 0.018, prof.pelvisH + 0.012, prof.pelvisD + 0.018),
+      mats.pants, 0, 0.02, 0, castShadow
+    ));
+  }
   if (prof.gender === 'female') {
+    const hipR = hasAnyPelvisGear ? 0.102 : 0.115;
+    const hipOff = hasAnyPelvisGear ? 0.088 : 0.095;
     hips.add(
-      makeMesh(new THREE.SphereGeometry(0.115, 10, 8), mats.pants, -0.095, 0.0, 0.02, castShadow),
-      makeMesh(new THREE.SphereGeometry(0.115, 10, 8), mats.pants, 0.095, 0.0, 0.02, castShadow)
+      makeMesh(new THREE.SphereGeometry(hipR, 10, 8), mats.skin, -hipOff, -0.01, 0.02, castShadow),
+      makeMesh(new THREE.SphereGeometry(hipR, 10, 8), mats.skin, hipOff, -0.01, 0.02, castShadow)
     );
   }
   root.add(hips);
@@ -887,38 +1026,40 @@ export function createArticulatedCharacter({
   // ---- WAIST -> CHEST ----
   const waist = new THREE.Group();
   waist.position.set(0, 0.08, 0);
-  waist.add(
-    makeMesh(new THREE.CylinderGeometry(prof.waistW * 0.49, prof.pelvisW * 0.47, prof.waistH, 14), mats.innerShirt, 0, prof.waistH * 0.5, 0, castShadow),
-    makeMesh(new THREE.BoxGeometry(prof.waistW * 0.72, prof.waistH * 0.75, prof.waistD + 0.025), mats.accent, 0, prof.waistH * 0.52, -0.005, false)
-  );
+  waist.add(makeMesh(new THREE.CylinderGeometry(prof.waistW * 0.49, prof.pelvisW * 0.47, prof.waistH, 14), mats.skin, 0, prof.waistH * 0.5, 0, castShadow));
+  waist.add(clothingParts.innerwear.waist);
+  clothingParts.innerwear.waist.visible = chosenInnerwear !== 'none' && chosenInnerwear !== 'crop_top';
   hips.add(waist);
 
   const chest = new THREE.Group();
   chest.position.set(0, prof.waistH - 0.01, 0);
+  const chVisW = hasAnyTorsoGear ? prof.chestW - 0.024 : prof.chestW;
+  const chVisD = hasAnyTorsoGear ? prof.chestD - 0.020 : prof.chestD;
+  const torsoBody = makeMesh(new THREE.BoxGeometry(chVisW, prof.chestH - 0.010, chVisD), mats.skin, 0, prof.chestH * 0.5, 0, castShadow);
+  clothingParts.innerwear.torso.visible = chosenInnerwear !== 'none';
+  clothingParts.outerwear.visible = chosenOuterwear !== 'none';
   chest.add(
-    makeMesh(new THREE.BoxGeometry(prof.chestW, prof.chestH, prof.chestD), mats.innerShirt, 0, prof.chestH * 0.5, 0, castShadow),
-    makeMesh(new THREE.BoxGeometry(prof.chestW * 0.80, prof.chestH * 0.74, prof.chestD + 0.032), mats.armor, 0, prof.chestH * 0.50, 0, castShadow),
-    makeMesh(new THREE.BoxGeometry(prof.chestW * 0.52, 0.065, prof.chestD + 0.048), mats.accent, 0, prof.chestH * 0.74, -0.005, false),
-    makeMesh(new THREE.BoxGeometry(prof.chestW * 0.65, 0.072, prof.chestD + 0.052), mats.darkGear, 0, prof.chestH * 0.24, 0, castShadow)
+    torsoBody,
+    clothingParts.innerwear.torso,
+    clothingParts.outerwear
   );
   waist.add(chest);
 
   // ---- FEMALE LOCKED-ANCHOR SOFT PUDDING BUST ----
   let bustL = null, bustR = null, breastPhysics = null;
   if (prof.hasBustPhysics) {
-    chest.add(makeMesh(new THREE.BoxGeometry(0.24, 0.095, 0.07), mats.armor, 0, prof.chestH * 0.62, -prof.chestD * 0.36, castShadow));
     const mkBust = (side) => {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.086, prof.chestH * 0.62, -prof.chestD * 0.31);
-      const outer = new THREE.Mesh(new THREE.SphereGeometry(0.080, 18, 16), mats.armor);
-      outer.scale.set(0.96, 0.88, 1.06); outer.position.set(0, 0, 0); outer.castShadow = castShadow;
-      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.066, 14, 12), mats.innerShirt);
-      inner.scale.set(0.92, 0.84, 0.92); inner.position.set(0, 0.002, -0.010);
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.080, 18, 16), mats.skin);
+      body.scale.set(0.96, 0.88, 1.06); body.castShadow = castShadow;
+      const inner = new THREE.Mesh(new THREE.SphereGeometry(0.084, 18, 16), mats.innerShirt);
+      inner.scale.set(0.98, 0.91, 1.10); inner.visible = false;
       // contact squash group: sits on the centre of the bust sphere, so flattening happens about that centre
       // (see updateBustContactSquash). Visual only: it never feeds anything back into the body.
       const squash = new THREE.Group();
       squash.position.copy(BUST_SQUASH_CENTER);
-      squash.add(outer, inner);
+      squash.add(body, inner);
       pivot.add(squash);
       pivot.userData.squash = squash;
       pivot.userData.rest = pivot.position.clone();
@@ -932,9 +1073,11 @@ export function createArticulatedCharacter({
   // ---- NECK & HEAD ----
   const neck = new THREE.Group();
   neck.position.set(0, prof.chestH, 0);
+  const neckArmor = makeMesh(new THREE.CylinderGeometry(0.094, 0.104, 0.048, 12), mats.armor, 0, 0.022, 0, castShadow);
+  neckArmor.visible = chosenOuterwear !== 'none';
   neck.add(
     makeMesh(new THREE.CylinderGeometry(0.056, 0.064, 0.11, 10), mats.skin, 0, 0.055, 0, castShadow),
-    makeMesh(new THREE.CylinderGeometry(0.088, 0.098, 0.048, 12), mats.armor, 0, 0.022, 0, castShadow)
+    neckArmor
   );
   chest.add(neck);
 
@@ -964,6 +1107,7 @@ export function createArticulatedCharacter({
   // ---- THICK VOLUMINOUS LAYERED HAIRSTYLES + PHYSICS ----
   const dynamicStrands = [];
   const clothSheets = [];
+  const sleeveSheets = [];
   const strandGroup = new THREE.Group();
   root.add(strandGroup);
 
@@ -1108,6 +1252,37 @@ export function createArticulatedCharacter({
           closedLoop: false, mat: mats.hairHighlight, root, parentGroup: strandGroup, castShadow, damping: 1.65, flutter: 0.14, compressH: 0.08, bendV: 0.06, bendH: 0.04
         })
       );
+    } else if (chosenHair === 'layered_cascade') {
+      for (const [y, z, sx, sy, sz, matH] of [
+        [0.105, 0.115, 0.14, 0.17, 0.075, mats.hair],
+        [0.035, 0.155, 0.13, 0.16, 0.070, mats.hairHighlight],
+        [-0.035, 0.17, 0.115, 0.13, 0.065, mats.hair]
+      ]) {
+        const layer = makeMesh(new THREE.SphereGeometry(1, 12, 10), matH, 0, y, z, castShadow);
+        layer.scale.set(sx, sy, sz);
+        headRig.add(layer);
+      }
+      for (const [x, matH] of [[-0.085, mats.hair], [-0.03, mats.hairHighlight], [0.035, mats.hair], [0.09, mats.hairHighlight]]) {
+        dynamicStrands.push(
+          new VerletStrand(head, V3(x, 0.16, 0.13), V3(x * 0.25, -0.72, 0.68), 4, 0.12,
+            [[0.043, 0.038], [0.038, 0.031], [0.031, 0.022], [0.022, 0.008]], matH, root, strandGroup, castShadow)
+        );
+      }
+    } else if (chosenHair === 'side_braid') {
+      for (let i = 0; i < 5; i++) {
+        const bead = makeMesh(new THREE.SphereGeometry(0.048, 10, 8), i % 2 ? mats.hairHighlight : mats.hair,
+          0.13, 0.13 - i * 0.052, 0.105 + i * 0.045, castShadow);
+        bead.scale.set(0.78, 1.12, 0.95);
+        headRig.add(bead);
+      }
+      dynamicStrands.push(
+        new VerletStrand(head, V3(0.13, 0.16, 0.12), V3(0.32, -0.74, 0.62), 5, 0.095,
+          [[0.050, 0.046], [0.046, 0.040], [0.040, 0.032], [0.032, 0.023], [0.023, 0.008]],
+          mats.hair, root, strandGroup, castShadow),
+        new VerletStrand(head, V3(-0.09, 0.17, 0.12), V3(-0.22, -0.88, 0.38), 3, 0.08,
+          [[0.035, 0.030], [0.030, 0.020], [0.020, 0.008]],
+          mats.hairHighlight, root, strandGroup, castShadow)
+      );
     }
   } else {
     if (chosenHair === 'helmet') {
@@ -1165,6 +1340,40 @@ export function createArticulatedCharacter({
         beret,
         makeMesh(new THREE.BoxGeometry(0.04, 0.04, 0.02), mats.accent, -0.05, 0.245, -0.138, false)
       );
+    } else if (chosenHair === 'layered_quiff') {
+      const base = makeMesh(new THREE.SphereGeometry(0.155, 16, 12), mats.hair, 0, 0.22, 0.005, castShadow);
+      base.scale.set(0.98, 0.58, 1.04);
+      headRig.add(base, makeMesh(new THREE.BoxGeometry(0.25, 0.075, 0.24), mats.hair, 0, 0.218, 0.012, castShadow));
+      for (let i = -2; i <= 2; i++) {
+        const lock = makeMesh(new THREE.ConeGeometry(0.044, 0.13, 7), i % 2 ? mats.hairHighlight : mats.hair,
+          i * 0.045, 0.295 + Math.max(0, 1 - Math.abs(i) / 2) * 0.025, -0.045, castShadow);
+        lock.rotation.x = -0.38;
+        lock.rotation.z = -i * 0.08;
+        headRig.add(lock);
+      }
+      for (const x of [-0.06, 0, 0.06]) {
+        dynamicStrands.push(
+          new VerletStrand(head, V3(x, 0.245, -0.12), V3(x * 0.35, -0.34, -0.86), 2, 0.052,
+            [[0.030, 0.023], [0.023, 0.008]], mats.hairHighlight, root, strandGroup, false)
+        );
+      }
+    } else if (chosenHair === 'textured_medium') {
+      const crownLayers = [
+        [0.225, 0.012, 0.153, 0.11, 0.13, mats.hair],
+        [0.18, 0.095, 0.12, 0.12, 0.07, mats.hairHighlight],
+        [0.12, 0.14, 0.105, 0.11, 0.06, mats.hair]
+      ];
+      for (const [y, z, sx, sy, sz, matH] of crownLayers) {
+        const layer = makeMesh(new THREE.SphereGeometry(1, 12, 10), matH, 0, y, z, castShadow);
+        layer.scale.set(sx, sy, sz);
+        headRig.add(layer);
+      }
+      for (const [x, matH] of [[-0.075, mats.hair], [-0.025, mats.hairHighlight], [0.03, mats.hair], [0.078, mats.hairHighlight]]) {
+        dynamicStrands.push(
+          new VerletStrand(head, V3(x, 0.18, 0.13), V3(x * 0.4, -0.82, 0.48), 4, 0.075,
+            [[0.036, 0.032], [0.032, 0.026], [0.026, 0.018], [0.018, 0.007]], matH, root, strandGroup, castShadow)
+        );
+      }
     }
   }
   head.add(headRig);
@@ -1174,105 +1383,241 @@ export function createArticulatedCharacter({
   function buildArm(side) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * prof.shoulderX, prof.chestH - 0.055, 0);
-    shoulder.add(
-      makeMesh(new THREE.SphereGeometry(prof.upperArmR * 1.18, 10, 8), mats.armor, 0, 0, 0, castShadow),
-      makeMesh(new THREE.CylinderGeometry(prof.upperArmR, prof.upperArmR * 0.88, prof.armL1, 10), mats.innerShirt, 0, -prof.armL1 * 0.5, 0, castShadow)
-    );
+    const upperArmBody = makeMesh(new THREE.CylinderGeometry(prof.upperArmR * 0.90, prof.upperArmR * 0.82, prof.armL1, 10), mats.skin, 0, -prof.armL1 * 0.5, 0, castShadow);
+    shoulder.add(upperArmBody);
     const elbow = new THREE.Group();
     elbow.position.set(0, -prof.armL1, 0);
-    elbow.add(
-      makeMesh(new THREE.SphereGeometry(prof.forearmR * 1.12, 10, 8), mats.darkGear, 0, 0, 0, castShadow),
-      makeMesh(new THREE.CylinderGeometry(prof.forearmR, prof.forearmR * 0.84, prof.armL2, 10), mats.skin, 0, -prof.armL2 * 0.5, 0, castShadow)
-    );
+    const elbowArmor = makeMesh(new THREE.SphereGeometry(prof.forearmR * 1.12, 10, 8), mats.darkGear, 0, 0, 0, castShadow);
+    elbowArmor.visible = chosenOuterwear !== 'none';
+    const forearmBody = makeMesh(new THREE.CylinderGeometry(prof.forearmR * 0.90, prof.forearmR * 0.82, prof.armL2, 10), mats.skin, 0, -prof.armL2 * 0.5, 0, castShadow);
+    elbow.add(elbowArmor, forearmBody);
     const hand = new THREE.Group();
     hand.position.set(0, -prof.armL2, 0);
-    hand.add(makeMesh(new THREE.BoxGeometry(0.072, 0.088, 0.068), mats.darkGear, 0, -0.035, 0, castShadow));
+    hand.add(makeMesh(new THREE.BoxGeometry(0.072, 0.088, 0.068), chosenInnerwear === 'none' && chosenOuterwear === 'none' ? mats.skin : mats.darkGear, 0, -0.035, 0, castShadow));
     elbow.add(hand); shoulder.add(elbow); chest.add(shoulder);
     return { shoulder, elbow, hand };
   }
   const armRigL = buildArm(-1);
   const armRigR = buildArm(1);
+  const shirtJoints = {
+    chest, hips,
+    shoulderL: armRigL.shoulder, elbowL: armRigL.elbow,
+    shoulderR: armRigR.shoulder, elbowR: armRigR.elbow
+  };
+  if (chosenOuterwear === 'plate_carrier') {
+    createContouredArmor({
+      chest, hips,
+      shoulderL: armRigL.shoulder, shoulderR: armRigR.shoulder,
+      prof, mats,
+      hasSleeves: chosenInnerwear !== 'none' && chosenInnerwear !== 'sleeveless_base',
+      castShadow
+    });
+  }
 
   function buildLeg(side) {
     const hipJoint = new THREE.Group();
     hipJoint.position.set(side * prof.hipX, -0.03, 0);
+    const fullLengthPants = chosenBottom !== 'none' && chosenBottom !== 'combat_skirt' && chosenBottom !== 'cargo_pants';
     hipJoint.add(
-      makeMesh(new THREE.SphereGeometry(prof.thighR * 0.96, 10, 8), mats.pants, 0, 0, 0, castShadow),
-      makeMesh(new THREE.CylinderGeometry(prof.thighR, prof.thighR * 0.82, prof.thighL, 10), mats.pants, 0, -prof.thighL * 0.5, 0, castShadow)
+      makeMesh(new THREE.SphereGeometry(prof.thighR * 0.96, 10, 8), mats.skin, 0, 0, 0, castShadow),
+      makeMesh(new THREE.CylinderGeometry(prof.thighR, prof.thighR * 0.82, prof.thighL, 10), mats.skin, 0, -prof.thighL * 0.5, 0, castShadow)
     );
-    if (side === 1) hipJoint.add(makeMesh(new THREE.BoxGeometry(0.05, 0.14, 0.11), mats.darkGear, prof.thighR * 0.9, -prof.thighL * 0.45, 0, castShadow));
+    const thighCloth = new THREE.Group();
+    thighCloth.visible = chosenBottom !== 'none' && chosenBottom !== 'combat_skirt' && !hasUnifiedPants;
+    if (thighCloth.visible) {
+      const clothLength = chosenBottom === 'cargo_pants' ? prof.thighL * 0.38 : prof.thighL * 1.01;
+      thighCloth.add(
+        makeMesh(new THREE.SphereGeometry(prof.thighR * 1.035, 10, 8), mats.pants, 0, 0, 0, castShadow),
+        makeMesh(new THREE.CylinderGeometry(prof.thighR * 1.08, prof.thighR * 0.90, clothLength, 10), mats.pants, 0, -clothLength * 0.5, 0, castShadow)
+      );
+      if (side === 1) thighCloth.add(makeMesh(
+        new THREE.BoxGeometry(0.05, chosenBottom === 'cargo_pants' ? 0.08 : 0.14, 0.11),
+        mats.darkGear, prof.thighR * 0.9, -clothLength * 0.52, 0, castShadow
+      ));
+    }
+    hipJoint.add(thighCloth);
+    clothingParts.bottom.legs.push(thighCloth);
 
     const knee = new THREE.Group();
     knee.position.set(0, -prof.thighL, 0);
     knee.add(
-      makeMesh(new THREE.SphereGeometry(prof.shinR * 1.12, 10, 8), mats.pants, 0, 0, 0, castShadow),
-      makeMesh(new THREE.BoxGeometry(0.11, 0.11, 0.055), mats.darkGear, 0, 0, -prof.shinR * 0.92, castShadow),
-      makeMesh(new THREE.CylinderGeometry(prof.shinR, prof.shinR * 0.78, prof.shinL, 10), mats.pants, 0, -prof.shinL * 0.5, 0, castShadow)
+      makeMesh(new THREE.SphereGeometry(prof.shinR * 1.12, 10, 8), mats.skin, 0, 0, 0, castShadow),
+      makeMesh(new THREE.CylinderGeometry(prof.shinR, prof.shinR * 0.78, prof.shinL, 10), mats.skin, 0, -prof.shinL * 0.5, 0, castShadow)
     );
+    const kneePad = makeMesh(new THREE.BoxGeometry(0.11, 0.11, 0.055), mats.darkGear, 0, 0, -prof.shinR * 0.92, castShadow);
+    kneePad.visible = fullLengthPants;
+    if (hasUnifiedPants && fullLengthPants) kneePad.position.z = -prof.shinR * 1.65;
+    knee.add(kneePad);
+    const shinCloth = new THREE.Group();
+    shinCloth.visible = fullLengthPants && !hasUnifiedPants;
+    if (shinCloth.visible) {
+      shinCloth.add(makeMesh(new THREE.CylinderGeometry(prof.shinR * 1.08, prof.shinR * 0.90, prof.shinL * 1.01, 10), mats.pants, 0, -prof.shinL * 0.5, 0, castShadow));
+    }
+    knee.add(shinCloth);
+    clothingParts.bottom.legs.push(shinCloth);
+    const legwearPiece = new THREE.Group();
+    const legwearHeight = chosenLegwear === 'knee_socks' ? prof.shinL * 0.88 : chosenLegwear === 'armored_gaiters' ? prof.shinL * 0.70 : prof.shinL * 0.44;
+    const legwearCenter = -prof.shinL + legwearHeight * 0.5 + 0.025;
+    legwearPiece.add(makeMesh(
+      new THREE.CylinderGeometry(prof.shinR * 1.10, prof.shinR * 0.98, legwearHeight, 12),
+      chosenLegwear === 'armored_gaiters' ? mats.armor : mats.legwear,
+      0, legwearCenter, 0, castShadow
+    ));
+    legwearPiece.visible = chosenLegwear !== 'none';
+    if (chosenLegwear === 'armored_gaiters') {
+      legwearPiece.add(makeMesh(new THREE.BoxGeometry(0.085, legwearHeight * 0.72, 0.025), mats.darkGear, 0, legwearCenter, -prof.shinR * 1.1, castShadow));
+    } else {
+      legwearPiece.add(makeMesh(new THREE.CylinderGeometry(prof.shinR * 1.12, prof.shinR * 1.12, 0.018, 12), mats.accent, 0, legwearCenter + legwearHeight * 0.46, 0, false));
+    }
+    knee.add(legwearPiece);
     const foot = new THREE.Group();
     foot.position.set(0, -prof.shinL, 0);
-    foot.add(makeMesh(new THREE.BoxGeometry(0.115, prof.footH, 0.24), mats.darkGear, 0, -prof.footH * 0.5, -0.045, castShadow));
+    foot.add(makeMesh(new THREE.BoxGeometry(0.115, prof.footH, 0.24), mats.skin, 0, -prof.footH * 0.5, -0.045, castShadow));
+    const boot = makeMesh(new THREE.BoxGeometry(0.125, prof.footH * 1.12, 0.25), mats.darkGear, 0, -prof.footH * 0.5, -0.045, castShadow);
+    boot.visible = chosenLegwear !== 'none' || chosenBottom !== 'none';
+    foot.add(boot);
     knee.add(foot); hipJoint.add(knee); hips.add(hipJoint);
-    return { hipJoint, knee, foot };
+    return { hipJoint, knee, foot, legwear: [legwearPiece, boot] };
   }
   const legRigL = buildLeg(-1);
   const legRigR = buildLeg(1);
+  clothingParts.legwear = [...legRigL.legwear, ...legRigR.legwear];
+  const pantsJoints = {
+    hips, hipL: legRigL.hipJoint, kneeL: legRigL.knee,
+    hipR: legRigR.hipJoint, kneeR: legRigR.knee
+  };
+
+  const hasSkirt = chosenBottom === 'combat_skirt' || (!hasModularClothes && chosenOutfit === 'combat_skirt');
+  const hasArmor = chosenOuterwear === 'plate_carrier';
+
+  let bodysuitSheet = null;
+  if (chosenInnerwear !== 'none') {
+    bodysuitSheet = createWearableBodysuit({
+      joints: shirtJoints, chest, hips, prof, mat: mats.bodysuitCloth, root, parentGroup: strandGroup,
+      sleeveStyle: chosenInnerwear === 'sleeveless_base' ? 'none' : chosenInnerwear === 'crop_top' ? 'short' : 'long',
+      baseHex: mats.palette.innerShirt,
+      trimHex: mats.palette.cloth,
+      castShadow,
+      cropTop: chosenInnerwear === 'crop_top'
+    });
+    if (hasUnifiedPants || hasSkirt) bodysuitSheet.skin = 0.011;
+    clothSheets.push(bodysuitSheet);
+    if (chosenInnerwear !== 'sleeveless_base') sleeveSheets.push(bodysuitSheet);
+  }
+
+  if (hasUnifiedPants) {
+    const pantsSheet = createWearablePants({
+      joints: pantsJoints, prof, mat: mats.pants, root, parentGroup: strandGroup,
+      style: chosenBottom === 'cargo_pants' ? 'short' : 'reinforced',
+      baseHex: mats.pants.color, trimHex: mats.palette.cloth, castShadow
+    });
+    pantsSheet.skin = hasSkirt ? 0.010 : 0.020;
+    clothSheets.push(pantsSheet);
+  }
+
+  const modularCoat = ['field_jacket', 'long_coat', 'ghillie_poncho'].includes(chosenOuterwear);
+  const legacyCoat = !hasModularClothes && ['jacket_coat', 'tactical_coat'].includes(chosenOutfit);
+  if (modularCoat || legacyCoat) {
+    const isJacketOrCoat = ['field_jacket', 'long_coat'].includes(chosenOuterwear) || legacyCoat;
+    if (isJacketOrCoat) {
+      const isLong = chosenOuterwear === 'long_coat' || legacyCoat;
+      const coatSheet = new UnifiedVerletShirt({
+        joints: shirtJoints, prof, mat: mats.coatCloth, root, parentGroup: strandGroup,
+        sleeveStyle: 'long', openFront: true, isLongCoat: isLong,
+        hasSkirt, hasArmor, baseHex: mats.coat.color, trimHex: mats.palette.cloth,
+        loose: 0.028, castShadow, clothRole: 'coat', renderOrder: 4
+      });
+      coatSheet.skin = 0.032 + (hasArmor ? 0.022 : 0) + (hasSkirt ? 0.014 : 0);
+      clothSheets.push(coatSheet);
+      sleeveSheets.push(coatSheet);
+    } else {
+      const bottomY = prof.chestH + 0.016 - 0.48;
+      clothSheets.push(createWearableCoat({
+        chest, prof, mat: mats.coatCloth, root, parentGroup: strandGroup, castShadow, bottomY,
+        style: chosenOuterwear, baseHex: mats.coat.color, trimHex: mats.palette.cloth,
+        hasSkirt, hasArmor, renderOrder: 4
+      }));
+    }
+  }
 
   // ---- HIGH-DETAIL CLOTH OUTFITS (Soft Gravity-Draped Physics) ----
-  if (chosenOutfit === 'combat_skirt' && prof.gender === 'female') {
-    // ---- A-line pleated skirt: matte fabric, dark waistband + hem trim, soft tether so it never "stands up" ----
-    const pal = mats.palette;
-    const baseCol = new THREE.Color(pal.armor).lerp(new THREE.Color(pal.cloth), 0.22);
-    const beltCol = new THREE.Color(pal.armor).multiplyScalar(0.40);
-    const trimCol = new THREE.Color(pal.cloth).multiplyScalar(0.75);
-    const skirtColor = (r, c, rows) => {
-      const k = baseCol.clone();
-      k.multiplyScalar((c % 2 === 0 ? 0.84 : 1.0) * (0.80 + 0.20 * Math.min(1, r / 3)));   // pleat shading + soft AO near waist
-      if (r === 0) k.copy(beltCol);                                                       // waistband
-      else if (r === 1) k.lerp(beltCol, 0.45);
-      if (r === rows - 1) k.copy(trimCol);                                                // hem trim
-      else if (r === rows - 2) k.lerp(trimCol, 0.4);
-      return k;
-    };
-    hips.add(makeMesh(new THREE.CylinderGeometry(prof.pelvisW * 0.53, prof.pelvisW * 0.58, 0.085, 20), mats.skirtBelt, 0, 0.026, 0, castShadow));
-    const COLS = 28;
-    const pins = [];
+  if (hasModularClothes) {
+    if (chosenInnerwear === 'thermal_base') {
+      clothingParts.innerwear.torso.add(makeMesh(new THREE.CylinderGeometry(0.070, 0.076, 0.085, 12), mats.innerShirt, 0, prof.chestH * 0.94, 0, false));
+      clothingParts.innerwear.torso.add(makeMesh(new THREE.BoxGeometry(0.11, 0.12, 0.018), mats.accent, 0, prof.chestH * 0.56, -prof.chestD * 0.53, false));
+    } else if (chosenInnerwear === 'sleeveless_base') {
+      clothingParts.innerwear.torso.add(makeMesh(new THREE.BoxGeometry(0.075, prof.chestH * 0.48, 0.018), mats.accent, -prof.chestW * 0.31, prof.chestH * 0.50, -prof.chestD * 0.52, false));
+      clothingParts.innerwear.torso.add(makeMesh(new THREE.BoxGeometry(0.075, prof.chestH * 0.48, 0.018), mats.accent, prof.chestW * 0.31, prof.chestH * 0.50, -prof.chestD * 0.52, false));
+    }
+    if (chosenOuterwear === 'field_jacket' || chosenOuterwear === 'long_coat' || chosenOuterwear === 'ghillie_poncho') {
+      if (chosenOuterwear === 'ghillie_poncho') {
+        for (const side of [-1, 1]) {
+          for (let i = 0; i < 2; i++) {
+            dynamicStrands.push(
+              new VerletStrand(chest, V3(side * (0.15 + i * 0.035), prof.chestH * 0.24, 0.015),
+                V3(side * 0.3, -0.95, 0.08), 3, 0.13,
+                [[0.032, 0.028], [0.028, 0.020], [0.020, 0.008]], i ? mats.cloth : mats.coat, root, strandGroup, false, 2.4)
+            );
+          }
+        }
+      }
+    }
+    if (chosenBottom === 'combat_skirt') {
+      const pal = mats.palette;
+      const baseCol = new THREE.Color(pal.armor).lerp(new THREE.Color(pal.cloth), 0.22);
+      const beltCol = new THREE.Color(pal.armor).multiplyScalar(0.40);
+      const trimCol = new THREE.Color(pal.cloth).multiplyScalar(0.75);
+      const skirtColor = (r, c, rows) => {
+        const k = baseCol.clone().multiplyScalar((c % 2 === 0 ? 0.84 : 1.0) * (0.80 + 0.20 * Math.min(1, r / 3)));
+        if (r === 0) k.copy(beltCol);
+        else if (r === 1) k.lerp(beltCol, 0.45);
+        if (r === rows - 1) k.copy(trimCol);
+        else if (r === rows - 2) k.lerp(trimCol, 0.4);
+        return k;
+      };
+      if (!hasArmor) clothingParts.bottom.pelvis.add(makeMesh(new THREE.CylinderGeometry(prof.pelvisW * 0.53, prof.pelvisW * 0.58, 0.085, 20), mats.skirtBelt, 0, 0.026, 0, castShadow));
+      const cols = 28, pins = [];
+      const pinRx = hasArmor ? 0.210 : 0.222, pinRz = hasArmor ? 0.162 : 0.194, pinY = hasArmor ? 0.048 : 0.032;
+      for (let i = 0; i < cols; i++) {
+        const a = (i / cols) * Math.PI * 2, pleat = (i % 2 === 0 ? 0.006 : -0.003);
+        pins.push(V3(Math.sin(a) * (pinRx + pleat), pinY, Math.cos(a) * (pinRz + pleat)));
+      }
+      clothSheets.push(new WearableVerletClothSheet({
+        anchorBone: hips, pinsLocal: pins, cols, rows: 10, rowHeight: 0.0395, flareOut: hasArmor ? 0.012 : 0.0085, pleatDepth: 0.014,
+        closedLoop: true, mat: mats.skirtFabric, root, parentGroup: strandGroup, castShadow,
+        clothRole: 'skirt', renderOrder: 3, skin: hasArmor ? 0.018 : 0.020,
+        damping: 1.9, flutter: 0.12, liftScale: 0.25, stretchH: 0.55, compressH: 0.10,
+        bendV: 0.05, bendH: 0.03, shearStretch: 0.20, elasticity: 0.7, maxStretch: 1.22,
+        collide: { pelvis: hasArmor ? 0.62 : 0.70, waist: 0.85, leg: 0.88, foot: 1.0 },
+        collideBoxes: { forearm: true },
+        tether: { top: 0.34, bottom: 0.012, curve: 2.2 }, colorFn: skirtColor
+      }));
+    } else {
+      for (const side of [-1, 1]) {
+        clothingParts.bottom.pelvis.add(makeMesh(new THREE.BoxGeometry(0.075, 0.13, 0.035), mats.darkGear, side * 0.15, -0.045, -prof.pelvisD * 0.53, castShadow));
+      }
+    }
+  } else if (chosenOutfit === 'combat_skirt' && prof.gender === 'female') {
+    if (!hasArmor) hips.add(makeMesh(new THREE.CylinderGeometry(prof.pelvisW * 0.53, prof.pelvisW * 0.58, 0.085, 20), mats.skirtBelt, 0, 0.026, 0, castShadow));
+    const COLS = 28, pins = [];
+    const pinRx = hasArmor ? 0.210 : 0.218, pinRz = hasArmor ? 0.162 : 0.188, pinY = hasArmor ? 0.048 : 0.032;
     for (let i = 0; i < COLS; i++) {
       const a = (i / COLS) * Math.PI * 2;
-      const pleat = (i % 2 === 0 ? 0.008 : -0.004);
-      pins.push(V3(Math.sin(a) * (0.210 + pleat), 0.025, Math.cos(a) * (0.180 + pleat)));
+      const pleat = (i % 2 === 0 ? 0.006 : -0.003);
+      pins.push(V3(Math.sin(a) * (pinRx + pleat), pinY, Math.cos(a) * (pinRz + pleat)));
     }
     clothSheets.push(
-      new VerletClothSheet({
-        anchorBone: hips, pinsLocal: pins, cols: COLS, rows: 10, rowHeight: 0.0395, flareOut: 0.0085, pleatDepth: 0.014,
+      new WearableVerletClothSheet({
+        anchorBone: hips, pinsLocal: pins, cols: COLS, rows: 10, rowHeight: 0.0395, flareOut: hasArmor ? 0.012 : 0.0085, pleatDepth: 0.014,
         closedLoop: true, mat: mats.skirtFabric, root, parentGroup: strandGroup, castShadow,
+        clothRole: 'skirt', renderOrder: 3, skin: hasArmor ? 0.018 : 0.020,
         damping: 1.9, flutter: 0.12, liftScale: 0.25,
         stretchH: 0.55, compressH: 0.10, bendV: 0.05, bendH: 0.03, shearStretch: 0.20,
         elasticity: 0.7, maxStretch: 1.22,
-        // skirt hugs the real body: pelvis / leg spheres are shrunk (they are inflated for coats), arms & head ignored
-        collide: { pelvis: 0.68, waist: 0.9, leg: 0.88, foot: 1.0 },
+        collide: { pelvis: hasArmor ? 0.62 : 0.70, waist: 0.85, leg: 0.88, foot: 1.0 },
+        collideBoxes: { forearm: true },
         tether: { top: 0.34, bottom: 0.012, curve: 2.2 },
         colorFn: skirtColor
-      })
-    );
-  } else if (chosenOutfit === 'jacket_coat' || chosenOutfit === 'tactical_coat') {
-    chest.add(
-      makeMesh(new THREE.BoxGeometry(0.068, prof.chestH * 1.02, prof.chestD + 0.050), mats.coat, -prof.chestW * 0.37, prof.chestH * 0.48, 0.015, castShadow),
-      makeMesh(new THREE.BoxGeometry(0.068, prof.chestH * 1.02, prof.chestD + 0.050), mats.coat, prof.chestW * 0.37, prof.chestH * 0.48, 0.015, castShadow),
-      makeMesh(new THREE.BoxGeometry(prof.chestW + 0.015, prof.chestH * 1.02, 0.072), mats.coat, 0, prof.chestH * 0.48, prof.chestD * 0.48, castShadow),
-      makeMesh(new THREE.BoxGeometry(0.055, 0.12, 0.05), mats.accent, -prof.chestW * 0.28, prof.chestH * 0.85, -prof.chestD * 0.46, false),
-      makeMesh(new THREE.BoxGeometry(0.055, 0.12, 0.05), mats.accent, prof.chestW * 0.28, prof.chestH * 0.85, -prof.chestD * 0.46, false)
-    );
-    const pins = [];
-    for (let i = 0; i < 24; i++) {
-      const a = -Math.PI * 0.72 + (i / 23) * (Math.PI * 1.44);
-      pins.push(V3(Math.sin(a) * (prof.chestW * 0.52), prof.chestH * 0.34, Math.cos(a) * (prof.chestD * 0.68) + 0.020));
-    }
-    clothSheets.push(
-      new VerletClothSheet({
-        anchorBone: chest, pinsLocal: pins, cols: 24, rows: 10, rowHeight: 0.078, flareOut: 0.008,
-        closedLoop: false, mat: mats.coat, root, parentGroup: strandGroup, castShadow,
-        damping: 1.75, flutter: 0.22, stretchH: 0.88, compressH: 0.12, bendV: 0.06, bendH: 0.03, shearStretch: 0.20
       })
     );
   } else if (chosenOutfit === 'stealth_bodysuit') {
@@ -1361,7 +1706,9 @@ export function createArticulatedCharacter({
   const firstPersonFaceMeshes = [headSkinMesh, ...eyeOpenMeshes, ...eyeClosedMeshes, ...mouthMeshes];
   const firstPersonHairMeshes = headRig.children.filter(mesh => !firstPersonFaceMeshes.includes(mesh));
   root.userData = {
-    gender: prof.gender, hairstyle: chosenHair, outfit: chosenOutfit, team, profile: prof,
+    gender: prof.gender, hairstyle: chosenHair, outfit: chosenOutfit,
+    innerwear: chosenInnerwear, outerwear: chosenOuterwear, legwear: chosenLegwear, bottom: chosenBottom,
+    clothingParts, team, profile: prof,
     currentWeaponId: weaponId, weaponDrawUntil: performance.now() + 450,
     firstPersonFaceMeshes, firstPersonHairMeshes,
     joints: {
@@ -1384,10 +1731,13 @@ export function createArticulatedCharacter({
       legFlinchR: { hip: 0, knee: 0, vH: 0, vK: 0 },
       stridePhase: 0
     },
-    breastPhysics, dynamicStrands, clothSheets, hitboxes, hitboxDebugVisible: false,
+    breastPhysics, dynamicStrands, clothSheets, sleeveSheets, bodysuitSheet, hitboxes, hitboxDebugVisible: false,
     upperBody: chest, headGroup: head, weaponHolder,
     legL: legRigL.hipJoint, legR: legRigR.hipJoint, armL: armRigL.shoulder, armR: armRigR.shoulder
   };
+
+  root.updateMatrixWorld(true);
+  for (const sh of clothSheets) sh.snapToPose();
 
   return root;
 }
@@ -1752,15 +2102,22 @@ export function createCharacterRagdoll(scene, charRoot, hitDir = V3(0, 0, 1), im
     }
   }
 
-  // 3) Spine & Lumbar Flex Limits
+  // 3) Spine & Lumbar Flex + Anti-Twist Limits
   constraints.push(
     { a: 2, b: 17, d: dist(2, 17), s: 1.0 },
     { a: 2, b: 1, d: dist(2, 1) * 0.88, minOnly: true, s: 0.65 },
-    { a: 16, b: 15, d: dist(16, 15) * 0.72, minOnly: true, s: 0.55 },
+    { a: 16, b: 15, d: dist(16, 15) * 0.78, minOnly: true, s: 0.65 },
+    { a: 16, b: 15, d: dist(16, 15) * 1.15, maxOnly: true, s: 0.70 },
     { a: 9, b: 17, d: dist(9, 17) * 0.86, minOnly: true, s: 0.55 },
     { a: 12, b: 17, d: dist(12, 17) * 0.86, minOnly: true, s: 0.55 },
-    { a: 9, b: 3, d: dist(9, 3) * 0.75, minOnly: true, s: 0.50 },
-    { a: 12, b: 6, d: dist(12, 6) * 0.75, minOnly: true, s: 0.50 }
+    { a: 9, b: 3, d: dist(9, 3) * 0.76, minOnly: true, s: 0.60 },
+    { a: 9, b: 3, d: dist(9, 3) * 1.12, maxOnly: true, s: 0.75 },
+    { a: 12, b: 6, d: dist(12, 6) * 0.76, minOnly: true, s: 0.60 },
+    { a: 12, b: 6, d: dist(12, 6) * 1.12, maxOnly: true, s: 0.75 },
+    { a: 3, b: 12, d: dist(3, 12) * 0.88, minOnly: true, s: 0.70 },
+    { a: 3, b: 12, d: dist(3, 12) * 1.09, maxOnly: true, s: 0.75 },
+    { a: 6, b: 9, d: dist(6, 9) * 0.88, minOnly: true, s: 0.70 },
+    { a: 6, b: 9, d: dist(6, 9) * 1.09, maxOnly: true, s: 0.75 }
   );
 
   // 4) Head & Neck Limits {1: chestTop, 18: headCenter, 0: headTop}
@@ -1852,8 +2209,9 @@ const RAGDOLL_BODY_CAPSULES = [
 ];
 
 function limitRagdollRotation(q, maxAngle) {
-  const angle = 2 * Math.acos(clamp(Math.abs(q.w), 0, 1));
-  if (angle > maxAngle) q.slerp(_qIdentity, maxAngle / angle);
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);
+  const angle = 2 * Math.acos(clamp(q.w, -1, 1));
+  if (angle > maxAngle && angle > 1e-5) q.slerp(_qIdentity, 1 - maxAngle / angle);
 }
 
 function buildFrameFromSpine(pBottom, pTop, pLeft, pRight, outQuat) {
@@ -1907,7 +2265,7 @@ const SELF_CONTACT = {
 };
 const _scVA = V3(), _scVB = V3();
 
-function softSegmentContact(rg, ia0, ia1, ib0, ib1, required, lockA0, skipA, skipB) {
+function softSegmentContact(rg, ia0, ia1, ib0, ib1, required, lockA0, skipA, skipB, rootSkipFrac = SELF_CONTACT.rootSkip, isLegPair = false) {
   const pts = rg.pts, inv = rg.invMass;
   const a = pts[ia0].pos, b = pts[ia1].pos, c = pts[ib0].pos, d = pts[ib1].pos;
   _scD1.subVectors(b, a);
@@ -1934,7 +2292,7 @@ function softSegmentContact(rg, ia0, ia1, ib0, ib1, required, lockA0, skipA, ski
       else if (t > 1) { t = 1; s = clamp((bb - cc) / aa, 0, 1); }
     }
   }
-  if ((skipA && s < SELF_CONTACT.rootSkip) || (skipB && t < SELF_CONTACT.rootSkip)) return;
+  if ((skipA && s < rootSkipFrac) || (skipB && t < rootSkipFrac)) return;
 
   _scP.copy(a).addScaledVector(_scD1, s);
   _scQ.copy(c).addScaledVector(_scD2, t);
@@ -1943,24 +2301,31 @@ function softSegmentContact(rg, ia0, ia1, ib0, ib1, required, lockA0, skipA, ski
   if (distanceSq >= required * required) return;
 
   const distance = Math.sqrt(distanceSq);
-  if (distance > 1e-5) _scNormal.multiplyScalar(1 / distance);
-  else {
-    _scNormal.subVectors(pts[15].pos, pts[17].pos);
-    if (_scNormal.lengthSq() < 1e-8) _scNormal.set(0, 0, -1);
-    else _scNormal.normalize();
+  if (distance > 1e-5) {
+    _scNormal.multiplyScalar(1 / distance);
+    if (isLegPair && distance < required * 0.55 && Math.abs(_scNormal.y) < 0.25 && pts[ia0].grounded && pts[ib0].grounded) {
+      _scNormal.y += (_scP.y >= _scQ.y ? 0.45 : -0.45);
+      _scNormal.normalize();
+    }
+  } else {
+    if (isLegPair) _scNormal.set(0, 1, 0);
+    else {
+      _scNormal.subVectors(pts[15].pos, pts[17].pos);
+      if (_scNormal.lengthSq() < 1e-8) _scNormal.set(0, 0, -1);
+      else _scNormal.normalize();
+    }
   }
 
-  // inverse masses: grounded particles and the locked root of an anchored limb do not move
-  const iA0 = lockA0 || pts[ia0].grounded ? 0 : inv[ia0];
-  const iA1 = pts[ia1].grounded ? 0 : inv[ia1];
-  const iB0 = pts[ib0].grounded ? 0 : inv[ib0];
-  const iB1 = pts[ib1].grounded ? 0 : inv[ib1];
+  const iA0 = lockA0 ? 0 : inv[ia0];
+  const iA1 = inv[ia1];
+  const iB0 = inv[ib0];
+  const iB1 = inv[ib1];
   const wA = (1 - s) * (1 - s) * iA0 + s * s * iA1;
   const wB = (1 - t) * (1 - t) * iB0 + t * t * iB1;
   const wSum = wA + wB;
   if (wSum < 1e-9) return;
 
-  const fix = Math.min((required - distance) * SELF_CONTACT.stiffness, SELF_CONTACT.maxFix);
+  const fix = Math.min((required - distance) * SELF_CONTACT.stiffness, isLegPair ? 0.045 : SELF_CONTACT.maxFix);
   const lam = fix / wSum;
 
   // closing speed along the normal, measured BEFORE anything is moved (pos - old = per-sub-step velocity)
@@ -2004,8 +2369,8 @@ function solveRagdollSelfCollision(rg) {
   }
   // leg vs leg
   for (const lc of RAGDOLL_LEG_CONTACTS) {
-    const required = prof[lc.ra] * lc.ka + prof[lc.rc] * lc.kc + SELF_CONTACT.margin;
-    softSegmentContact(rg, lc.a, lc.b, lc.c, lc.d, required, false, lc.rootA, lc.rootC);
+    const required = prof[lc.ra] * lc.ka + prof[lc.rc] * lc.kc + 0.008;
+    softSegmentContact(rg, lc.a, lc.b, lc.c, lc.d, required, false, lc.rootA, lc.rootC, 0.10, true);
   }
 }
 
@@ -2114,7 +2479,7 @@ export function stepCharacterRagdoll(rg, dt, colliders = [], floorY = 0) {
         const pa = rg.pts[c.a].pos, pb = rg.pts[c.b].pos;
         tmp.subVectors(pb, pa);
         const len = tmp.length();
-        if (len < 1e-4 || (c.minOnly && len >= c.d)) continue;
+        if (len < 1e-4 || (c.minOnly && len >= c.d) || (c.maxOnly && len <= c.d)) continue;
         const diff = ((len - c.d) / len) * 0.5 * (c.s ?? 1);
         pa.addScaledVector(tmp, diff); pb.addScaledVector(tmp, -diff);
       }
@@ -2333,6 +2698,7 @@ export function stepCharacterRagdoll(rg, dt, colliders = [], floorY = 0) {
   buildFrameFromSpine(pChestBase, pChestTop, pShL, pShR, _qChest);
   _qParentInv.copy(_qHips).invert();
   _qRel.copy(_qParentInv).multiply(_qChest);
+  limitRagdollRotation(_qRel, 0.58);
   j.waist.quaternion.identity().slerp(_qRel, 0.35);
   j.chest.quaternion.copy(j.waist.quaternion).invert().multiply(_qRel);
 
@@ -2397,9 +2763,21 @@ export function stepCharacterRagdoll(rg, dt, colliders = [], floorY = 0) {
   }
 
   if (u.dynamicStrands?.length || u.clothSheets?.length) {
-    const colSpheres = buildBodyCollisionSpheres(j, prof);
-    for (const st of u.dynamicStrands || []) { st.step(safeDt, colSpheres, floorY); st.syncVisuals(); }
-    for (const sh of u.clothSheets || []) { sh.tetherScale = 0.22; sh.step(safeDt, colSpheres, floorY); sh.syncVisuals(); }
+    const col = buildBodyCollisionData(j, prof);
+    const floorAtCloth = (x, z) => {
+      const fy = typeof floorY === 'function' ? floorY(x, z) : floorY;
+      return Number.isFinite(fy) ? fy : 0;
+    };
+    for (const st of u.dynamicStrands || []) { st.step(safeDt, col.spheres, floorY); st.syncVisuals(); }
+    for (const sh of u.clothSheets || []) {
+      sh.tetherScale = sh === u.bodysuitSheet || u.sleeveSheets?.includes(sh) || sh.clothRole === 'pants' ? 1 : 0.14;
+      sh.step(safeDt, col.spheres, floorY, col.boxes);
+      for (let i = 0; i < sh.pts.length; i++) {
+        const p = sh.pts[i], fl = floorAtCloth(p.x, p.z) + 0.018;
+        if (p.y < fl) { p.y = fl; if (sh.old?.[i]) sh.old[i].y = fl; }
+      }
+      sh.syncVisuals();
+    }
   }
 }
 
@@ -2563,55 +2941,6 @@ function updateBustContactSquash(u, dt, floorAt, colliders = null, segs = null) 
   }
 }
 
-function buildBodyCollisionSpheres(j, prof) {
-  return [
-    // Head & Upper Torso
-    { c: j.head.localToWorld(V3(0, 0.13, 0.01)), r: 0.160, tag: 'head' },
-    { c: j.chest.localToWorld(V3(0, prof.chestH * 0.78, 0.02)), r: 0.165, tag: 'torso' },
-    { c: j.chest.localToWorld(V3(0, prof.chestH * 0.45, 0.02)), r: 0.162, tag: 'torso' },
-    { c: j.chest.localToWorld(V3(0, prof.chestH * 0.15, 0.02)), r: 0.152, tag: 'torso' },
-    { c: j.waist.localToWorld(V3(0, prof.waistH * 0.50, 0.01)), r: 0.148, tag: 'waist' },
-
-    // Pelvis & Side Hips (prevents hip spheres from poking out of skirt/coat)
-    { c: j.hips.localToWorld(V3(0, 0.01, -0.02)), r: 0.168, tag: 'pelvis' },
-    { c: j.hips.localToWorld(V3(0, 0.01, 0.04)), r: 0.175, tag: 'pelvis' },
-    { c: j.hips.localToWorld(V3(-prof.pelvisW * 0.25, 0.01, 0.02)), r: prof.gender === 'female' ? 0.155 : 0.145, tag: 'pelvis' },
-    { c: j.hips.localToWorld(V3(prof.pelvisW * 0.25, 0.01, 0.02)), r: prof.gender === 'female' ? 0.155 : 0.145, tag: 'pelvis' },
-
-    // Arms L & R (prevents shoulders, elbows, forearms & hands from clipping through coat/cloak)
-    { c: j.shoulderL.localToWorld(V3(0, 0, 0)), r: prof.upperArmR * 1.45 + 0.032, tag: 'arm' },
-    { c: j.shoulderL.localToWorld(V3(0, -prof.armL1 * 0.5, 0)), r: prof.upperArmR + 0.035, tag: 'arm' },
-    { c: j.elbowL.localToWorld(V3(0, 0, 0)), r: prof.forearmR * 1.35 + 0.035, tag: 'arm' },
-    { c: j.elbowL.localToWorld(V3(0, -prof.armL2 * 0.5, 0)), r: prof.forearmR + 0.035, tag: 'arm' },
-    { c: j.handL.localToWorld(V3(0, -0.03, 0)), r: 0.072, tag: 'arm' },
-
-    { c: j.shoulderR.localToWorld(V3(0, 0, 0)), r: prof.upperArmR * 1.45 + 0.032, tag: 'arm' },
-    { c: j.shoulderR.localToWorld(V3(0, -prof.armL1 * 0.5, 0)), r: prof.upperArmR + 0.035, tag: 'arm' },
-    { c: j.elbowR.localToWorld(V3(0, 0, 0)), r: prof.forearmR * 1.35 + 0.035, tag: 'arm' },
-    { c: j.elbowR.localToWorld(V3(0, -prof.armL2 * 0.5, 0)), r: prof.forearmR + 0.035, tag: 'arm' },
-    { c: j.handR.localToWorld(V3(0, -0.03, 0)), r: 0.072, tag: 'arm' },
-
-    // Dense Legs L & R + Kneecaps (prevents thighs/knees/shins from poking through skirt or coat)
-    { c: j.hipL.localToWorld(V3(0, -prof.thighL * 0.22, 0)), r: prof.thighR + 0.044, tag: 'leg' },
-    { c: j.hipL.localToWorld(V3(0, -prof.thighL * 0.52, 0)), r: prof.thighR + 0.040, tag: 'leg' },
-    { c: j.hipL.localToWorld(V3(0, -prof.thighL * 0.80, 0)), r: prof.thighR + 0.036, tag: 'leg' },
-    { c: j.kneeL.localToWorld(V3(0, 0, -0.02)), r: prof.shinR * 1.35 + 0.042, tag: 'leg' },
-    { c: j.kneeL.localToWorld(V3(0, -prof.shinL * 0.28, 0)), r: prof.shinR + 0.040, tag: 'leg' },
-    { c: j.kneeL.localToWorld(V3(0, -prof.shinL * 0.58, 0)), r: prof.shinR + 0.036, tag: 'leg' },
-    { c: j.kneeL.localToWorld(V3(0, -prof.shinL * 0.85, 0)), r: prof.shinR + 0.034, tag: 'leg' },
-    { c: j.footL.localToWorld(V3(0, -0.04, -0.04)), r: 0.095, tag: 'foot' },
-
-    { c: j.hipR.localToWorld(V3(0, -prof.thighL * 0.22, 0)), r: prof.thighR + 0.044, tag: 'leg' },
-    { c: j.hipR.localToWorld(V3(0, -prof.thighL * 0.52, 0)), r: prof.thighR + 0.040, tag: 'leg' },
-    { c: j.hipR.localToWorld(V3(0, -prof.thighL * 0.80, 0)), r: prof.thighR + 0.036, tag: 'leg' },
-    { c: j.kneeR.localToWorld(V3(0, 0, -0.02)), r: prof.shinR * 1.35 + 0.042, tag: 'leg' },
-    { c: j.kneeR.localToWorld(V3(0, -prof.shinL * 0.28, 0)), r: prof.shinR + 0.040, tag: 'leg' },
-    { c: j.kneeR.localToWorld(V3(0, -prof.shinL * 0.58, 0)), r: prof.shinR + 0.036, tag: 'leg' },
-    { c: j.kneeR.localToWorld(V3(0, -prof.shinL * 0.85, 0)), r: prof.shinR + 0.034, tag: 'leg' },
-    { c: j.footR.localToWorld(V3(0, -0.04, -0.04)), r: 0.095, tag: 'foot' }
-  ];
-}
-
 export function updateArticulatedCharacter(root, dt, now, state = {}) {
   const u = root?.userData;
   const j = u?.joints;
@@ -2631,6 +2960,13 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
   const jumpStyle = state.jumpStyle || 'standard';
 
   const specialMode = state.specialPose || 'normal';
+  const idleBreath = state.idleWeaponPose ? (state.idleBreath || 0) : 0;
+  if (state.idleWeaponPose) {
+    const chestBaseY = u.idleChestBaseY ?? (u.idleChestBaseY = j.chest.position.y);
+    j.chest.position.y = chestBaseY + (idleBreath + 1) * 0.004;
+  } else if (u.idleChestBaseY !== undefined) {
+    j.chest.position.y = u.idleChestBaseY;
+  }
   const crouch = specialMode === 'normal' && !!state.crouch && !state.prone;
   const prone = specialMode === 'normal' && !!state.prone;
 
@@ -2840,14 +3176,14 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
   const waistYaw = s * g.hipTwistY * 0.85 * moveAmt + meleeBodyYaw * 0.45 + fl.yaw * 0.4 + wf.twist + ads * 0.10;
 
   const waistRot = [
-    forwardLeanSprint * 0.5 + crouchHunch * 0.55 + pb * 0.16 + db * 0.06 + rb * (-0.35 + revivePump) + cab * -0.14 + cdb * -0.20 + fl.pitch * 0.45 + wf.crunch * 0.68 + meleeBodyPitch * 0.4 - firstPersonDownBend * 0.25,
+    forwardLeanSprint * 0.5 + crouchHunch * 0.55 + pb * 0.16 + db * 0.06 + rb * (-0.35 + revivePump) + cab * -0.14 + cdb * -0.20 + fl.pitch * 0.45 + wf.crunch * 0.68 + meleeBodyPitch * 0.4 - firstPersonDownBend * 0.25 + idleBreath * 0.008,
     waistYaw,
-    -lean * 0.35 + fl.roll * 0.45 + wf.side * 0.65 + jLeanZ * 0.35 + cdb * 0.08
+    -lean * 0.35 + fl.roll * 0.45 + wf.side * 0.65 + jLeanZ * 0.35 + cdb * 0.08 + idleBreath * 0.003
   ];
   const chestRot = [
-    forwardLeanSprint * 0.5 + crouchHunch * 0.45 + pb * 0.18 + db * 0.10 + rb * (-0.32 + revivePump) + cab * -0.10 + cdb * -0.18 + pitch * 0.40 * (1 - pb - db - rb - cdb) + recoilJolt + fl.pitch * 0.55 + wf.crunch * 0.38 + meleeBodyPitch * 0.6 - firstPersonDownBend * 0.45,
+    forwardLeanSprint * 0.5 + crouchHunch * 0.45 + pb * 0.18 + db * 0.10 + rb * (-0.32 + revivePump) + cab * -0.10 + cdb * -0.18 + pitch * 0.40 * (1 - pb - db - rb - cdb) + recoilJolt + fl.pitch * 0.55 + wf.crunch * 0.38 + meleeBodyPitch * 0.6 - firstPersonDownBend * 0.45 + idleBreath * 0.035,
     meleeBodyYaw * 0.55 + fl.yaw * 0.6 + wf.twist * 0.35 + ads * 0.14,
-    -lean * 0.42 + fl.roll * 0.55 + wf.side * 0.35 + jLeanZ * 0.35
+    -lean * 0.42 + fl.roll * 0.55 + wf.side * 0.35 + jLeanZ * 0.35 - idleBreath * 0.006
   ];
   // Soft anatomical limits for the spine (waist + chest together can not fold over more than ~70 deg forward).
   {
@@ -2860,8 +3196,8 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
   }
 
   const downPain = db * Math.sin(now * 0.004) * 0.06;
-  j.neck.rotation.set(pitch * 0.28 * (1 - pb - db - cdb) + pb * 0.54 + db * (0.44 + downPain) + rb * 0.15 + fl.pitch * 0.25 - wf.crunch * 0.25 - firstPersonDownBend * 0.20, -ads * 0.10 - fl.yaw * 0.3, ads * 0.08);
-  j.head.rotation.set(pitch * 0.32 * (1 - pb - db - cdb) + pb * 0.50 + db * 0.42 + rb * -0.25 - firstPersonDownBend * 0.15, ads * -0.06, -lean * 0.14 + ads * 0.10);
+  j.neck.rotation.set(pitch * 0.28 * (1 - pb - db - cdb) + pb * 0.54 + db * (0.44 + downPain) + rb * 0.15 + fl.pitch * 0.25 - wf.crunch * 0.25 - firstPersonDownBend * 0.20 - idleBreath * 0.006, -ads * 0.10 - fl.yaw * 0.3, ads * 0.08);
+  j.head.rotation.set(pitch * 0.32 * (1 - pb - db - cdb) + pb * 0.50 + db * 0.42 + rb * -0.25 - firstPersonDownBend * 0.15 - idleBreath * 0.003, ads * -0.06, -lean * 0.14 + ads * 0.10);
 
   // ---- 4. Weapon Holder + Multi-Point Weapon-to-Bust Collision + 2-Bone Arm IK ----
   const hideWeapon = specialMode === 'downed' || specialMode === 'reviving' || specialMode === 'carried';
@@ -2926,23 +3262,22 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
       [V3(0, 0.0, -0.14),  0.042]
     ];
 
-    if (u.breastPhysics && j.bustL && j.bustR) {
+    if (u.breastPhysics && j.bustL && j.bustR && !state.idleWeaponPose) {
       const bCenters = [
-        [-1, j.bustL.position.clone().add(V3(0, -0.008, -0.052)), u.breastPhysics.pressPush.L, 'cL'],
-        [ 1, j.bustR.position.clone().add(V3(0, -0.008, -0.052)), u.breastPhysics.pressPush.R, 'cR']
+        [-1, j.bustL.position.clone().add(V3(0, -0.008, -0.052)), u.breastPhysics.pressPush.L, 'cL', u.breastPhysics.pressPush.nL],
+        [ 1, j.bustR.position.clone().add(V3(0, -0.008, -0.052)), u.breastPhysics.pressPush.R, 'cR', u.breastPhysics.pressPush.nR]
       ];
       for (const [locPt, rad] of gunSamples) {
         const wPt = locPt.clone().applyQuaternion(_wQuat).add(V3(whX, whY, whZ));
-        for (const [bSide, bPos, pushVec, cKey] of bCenters) {
+        for (const [bSide, bPos, pushVec, cKey, pressNormal] of bCenters) {
           const delta = wPt.clone().sub(bPos);
           const dist = delta.length();
           const softRadius = 0.088 + rad;
           const hardRadius = 0.068 + rad * 0.65;
           if (dist < softRadius && dist > 1e-4) {
             const softPen = softRadius - dist;
-            pushVec.z += softPen * 95;
-            pushVec.y -= softPen * 32;
-            pushVec.x -= bSide * softPen * 58;
+            pressNormal.copy(delta).multiplyScalar(-1 / dist);
+            pushVec.addScaledVector(pressNormal, softPen * 95);
             u.breastPhysics.pressPush[cKey] = Math.max(u.breastPhysics.pressPush[cKey], clamp(softPen * 14, 0, 1));
 
             const hardPen = Math.max(0, hardRadius - dist) + softPen * 0.45;
@@ -3025,33 +3360,72 @@ export function updateArticulatedCharacter(root, dt, now, state = {}) {
     state.carriedTarget.rotation.set(0, root.rotation.y + Math.PI * 0.5, 0);
   }
 
-  // ---- 5. SOFT PUDDING BREAST PHYSICS + VISIBLE SQUASH & DEFORMATION ----
-  const bp = u.breastPhysics;
-  if (bp && j.bustL && j.bustR) {
-    bp.step(physicsDt, j.chest);
-    const applyPudding = (pivot, node, side) => {
-      const comp = node.compress || 0;
-      pivot.rotation.set(node.pos.y * 2.6 + node.pos.z * 1.1, -side * comp * 0.22, -node.pos.x * 2.3);
-      const sz = clamp(1 - node.pos.z * 1.4 - comp * 0.34, 0.62, 1.22);
-      const sy = clamp(1 + node.pos.y * 1.75 + comp * 0.18, 0.84, 1.26);
-      const sx = clamp((1 / Math.sqrt(sy * sz)) + comp * 0.12, 0.87, 1.32);
-      pivot.scale.set(sx, sy, sz);
-    };
-    applyPudding(j.bustL, bp.left, -1);
-    applyPudding(j.bustR, bp.right, 1);
-  }
+  if (state.physicsEnabled !== false) {
+    // ---- 5. SOFT PUDDING BREAST PHYSICS + VISIBLE SQUASH & DEFORMATION ----
+    const bp = u.breastPhysics;
+    if (bp && j.bustL && j.bustR) {
+      bp.step(physicsDt, j.chest);
+      const applyPudding = (pivot, node, side) => {
+        const comp = node.compress || 0;
+        pivot.rotation.set(node.pos.y * 2.6 + node.pos.z * 1.1, -side * comp * 0.22, -node.pos.x * 2.3);
+        const sz = clamp(1 - node.pos.z * 1.4, 0.62, 1.22);
+        const sy = clamp(1 + node.pos.y * 1.75, 0.84, 1.26);
+        const sx = clamp(1 / Math.sqrt(sy * sz), 0.87, 1.32);
+        const normal = node.pressNormal || V3(0, 0, 1);
+        const squeeze = clamp(comp * 0.30, 0, 0.30);
+        pivot.scale.set(
+          clamp(sx * (1 - squeeze * normal.x * normal.x), 0.62, 1.32),
+          clamp(sy * (1 - squeeze * normal.y * normal.y), 0.62, 1.32),
+          clamp(sz * (1 - squeeze * normal.z * normal.z), 0.62, 1.32)
+        );
+      };
+      applyPudding(j.bustL, bp.left, -1);
+      applyPudding(j.bustR, bp.right, 1);
+    }
 
-  // ---- 5b. BUST TOUCHES THE FLOOR (prone / downed): flatten against it, never poke through ----
-  if (bp && j.bustL && j.bustR) {
-    root.updateMatrixWorld(true);
-    updateBustContactSquash(u, physicsDt, (x, z) => (typeof floorY === 'function' ? floorY(x, z) : floorY));
-  }
+    // ---- 5b. BUST TOUCHES THE FLOOR (prone / downed): flatten against it, never poke through ----
+    if (bp && j.bustL && j.bustR) {
+      root.updateMatrixWorld(true);
+      updateBustContactSquash(u, physicsDt, (x, z) => (typeof floorY === 'function' ? floorY(x, z) : floorY));
+    }
 
-  // ---- 6. HIGH-DETAIL VERLET PHYSICS FOR HAIR STRANDS & CLOTH SHEETS ----
-  if (u.dynamicStrands?.length || u.clothSheets?.length) {
+    // ---- 6. HIGH-DETAIL VERLET PHYSICS FOR HAIR STRANDS & CLOTH SHEETS ----
+    if (u.dynamicStrands?.length || u.clothSheets?.length) {
+      root.updateMatrixWorld(true);
+      const col = buildBodyCollisionData(j, prof);
+      for (const st of u.dynamicStrands || []) { st.step(physicsDt, col.spheres, floorY); st.syncVisuals(); }
+      for (const sh of u.clothSheets || []) {
+        if (u.sleeveSheets?.includes(sh)) continue;
+        sh.tetherScale = 1;
+        sh.step(physicsDt, col.spheres, floorY, col.boxes);
+        sh.syncVisuals();
+      }
+    }
+  } else if (u.clothSheets?.some((sheet) => !sheet.init)) {
     root.updateMatrixWorld(true);
-    const colSpheres = buildBodyCollisionSpheres(j, prof);
-    for (const st of u.dynamicStrands || []) { st.step(physicsDt, colSpheres, floorY); st.syncVisuals(); }
-    for (const sh of u.clothSheets || []) { sh.tetherScale = 1; sh.step(physicsDt, colSpheres, floorY); sh.syncVisuals(); }
+    const col = buildBodyCollisionData(j, prof);
+    for (const sh of u.clothSheets) {
+      if (sh.init || u.sleeveSheets?.includes(sh)) continue;
+      sh.tetherScale = 1;
+      sh.step(0.001, col.spheres, floorY, col.boxes);
+      sh.syncVisuals();
+    }
+  }
+}
+
+export function updateCharacterSleeves(root, dt, state = {}) {
+  const u = root?.userData;
+  const { joints, profile: prof, sleeveSheets } = u || {};
+  if (!joints || !prof || !sleeveSheets?.length) return;
+
+  const physicsEnabled = state.physicsEnabled !== false;
+  root.updateMatrixWorld(true);
+  const col = buildBodyCollisionData(joints, prof);
+  const floorY = state.floorY ?? 0;
+  const safeDt = physicsEnabled ? Math.max(0.001, Math.min(0.033, dt || 1 / 60)) : 0.001;
+  for (const sheet of sleeveSheets) {
+    sheet.tetherScale = 1;
+    sheet.step(safeDt, col.spheres, floorY, col.boxes);
+    sheet.syncVisuals();
   }
 }

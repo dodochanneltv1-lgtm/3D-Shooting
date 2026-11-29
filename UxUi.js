@@ -104,6 +104,13 @@ const UX_UI_STYLES = String.raw`
       background-size: auto, auto, 38px 38px, 38px 38px, auto;
       backdrop-filter: blur(12px);
     }
+    #lobby-screen {
+      align-items: stretch; justify-content: stretch; padding: 0;
+      background: transparent; backdrop-filter: none; pointer-events: auto;
+    }
+    #lobby-card, #character-card {
+      background: linear-gradient(165deg, rgba(18, 25, 42, .78), rgba(9, 13, 22, .86));
+    }
     .hidden { display: none !important; }
 
     .card {
@@ -207,10 +214,103 @@ const UX_UI_STYLES = String.raw`
 
     /* Lobby */
     #lobby-card {
-      width: 1180px; max-height: 94vh; overflow-y: auto;
-      display: grid; grid-template-columns: 1.24fr 1fr; gap: 16px;
+      position: fixed; inset: 0; width: auto; max-width: none; max-height: none; overflow: visible;
+      display: block; padding: 0; border: 0; border-radius: 0; background: transparent;
+      box-shadow: none; pointer-events: none;
     }
-    @media (max-width: 920px) { #lobby-card { grid-template-columns: 1fr; } }
+    #lobby-card::before { display: none; }
+    .lobby-page { display: flex; flex-direction: column; gap: 12px; }
+    #lobby-home { position: absolute; inset: 0; pointer-events: none; }
+    #lobby-home > * { pointer-events: auto; }
+    .lobby-profile-panel {
+      position: absolute; top: 18px; left: 18px; display: flex; align-items: center; gap: 12px;
+      width: max-content; max-width: calc(100vw - 150px); padding: 11px 14px; border-radius: 12px;
+      background: rgba(8, 13, 22, .78); border: 1px solid rgba(148, 163, 184, .28);
+      box-shadow: 0 12px 38px rgba(0, 0, 0, .35); backdrop-filter: blur(10px);
+    }
+    .lobby-profile-panel .lobby-actions { margin-left: auto; flex-wrap: nowrap; }
+    .lobby-bag-button {
+      position: absolute; top: 50%; right: 18px; transform: translateY(-50%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+      width: 90px; min-height: 96px; padding: 12px 8px; border-radius: 14px;
+      color: #fde68a; background: rgba(8, 13, 22, .82); border: 1px solid rgba(245, 158, 11, .48);
+      box-shadow: 0 14px 40px rgba(0, 0, 0, .4); backdrop-filter: blur(10px);
+      font-weight: 800; cursor: pointer;
+    }
+    .lobby-bag-button:hover { background: rgba(120, 76, 11, .82); border-color: #fbbf24; }
+    .lobby-bag-button i { font-size: 1.65rem; }
+    .lobby-loadout-drawer {
+      position: absolute; top: 50%; right: 122px; transform: translateY(-50%);
+      width: min(520px, calc(100vw - 150px)); max-height: min(82vh, 690px); overflow-y: auto;
+      padding: 13px; border-radius: 14px; background: rgba(8, 13, 22, .94);
+      border: 1px solid rgba(148, 163, 184, .3); box-shadow: 0 20px 60px rgba(0, 0, 0, .55);
+      backdrop-filter: blur(14px);
+    }
+    .lobby-loadout-drawer .section-box { background: transparent; border: 0; padding: 0; box-shadow: none; }
+    .lobby-loadout-drawer .loadout-grid { grid-template-columns: 1fr; }
+    .lobby-mode-button {
+      position: absolute; right: 18px; bottom: 18px; width: auto; min-width: 190px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, .4);
+    }
+    .lobby-orbit-hint {
+      position: absolute; left: 50%; bottom: 25px; transform: translateX(-50%);
+      color: rgba(226, 232, 240, .82); font-size: .75rem; text-shadow: 0 2px 6px #000;
+      pointer-events: none;
+    }
+    .lobby-character-editor {
+      position: absolute; left: 18px; bottom: 66px; width: min(390px, calc(100vw - 36px));
+      max-height: calc(100vh - 150px); overflow-y: auto; padding: 12px;
+      border: 1px solid rgba(148, 163, 184, .34); border-radius: 16px;
+      background: rgba(8, 13, 22, .88); box-shadow: 0 18px 54px rgba(0, 0, 0, .56);
+      backdrop-filter: blur(12px); z-index: 4;
+    }
+    #lobby-home.character-editing .lobby-orbit-hint,
+    #lobby-home.character-editing .lobby-mode-button { visibility: hidden; }
+    .lobby-character-editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+    .lobby-character-editor-head > span { display: flex; align-items: center; gap: 8px; color: #fde68a; font-weight: 800; }
+    .lobby-character-editor-head > span i { font-size: 1.2rem; }
+    .lobby-character-genders { display: flex; gap: 8px; margin: 9px 0; }
+    .lobby-character-choice-group { margin-top: 9px; }
+    .lobby-character-choice-title { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; color: #cbd5e1; font-size: .75rem; font-weight: 700; }
+    .lobby-character-gender, .lobby-character-choice {
+      display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border);
+      border-radius: 9px; color: #cbd5e1; background: rgba(15, 23, 42, .82); cursor: pointer;
+      transition: border-color .16s, color .16s, background .16s, transform .16s;
+    }
+    .lobby-character-gender { flex: 1; min-height: 42px; gap: 8px; font-size: .8rem; font-weight: 700; }
+    .lobby-character-gender span { color: inherit; }
+    .lobby-character-choice-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .lobby-character-choice { min-height: 48px; gap: 8px; padding: 7px 9px; font-size: .76rem; line-height: 1.25; text-align: left; }
+    .lobby-character-choice i { flex: 0 0 auto; color: #94a3b8; font-size: 1rem; }
+    .lobby-character-choice span { color: inherit; }
+    .lobby-character-gender:hover, .lobby-character-choice:hover { transform: translateY(-1px); border-color: #fbbf24; }
+    .lobby-character-gender.active, .lobby-character-choice.active { color: #fde68a; border-color: #fbbf24; background: rgba(245, 158, 11, .16); }
+    .lobby-character-editor .character-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .lobby-character-editor .character-actions .btn { flex: 1; }
+    .lobby-page:not(#lobby-home) {
+      position: relative; width: min(1040px, 96vw); max-height: 94vh; overflow-y: auto;
+      margin: auto; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+      background: linear-gradient(165deg, rgba(18, 25, 42, .94), rgba(9, 13, 22, .96));
+      box-shadow: 0 28px 80px rgba(0, 0, 0, .72); pointer-events: auto;
+    }
+    .lobby-page-heading { display: flex; align-items: center; gap: 12px; }
+    .lobby-page-heading h2 { margin: 0; color: #fde68a; font-size: 1.1rem; }
+    .lobby-page-heading .btn { width: auto; flex: 0 0 auto; }
+    .mode-route-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .mode-route {
+      min-height: 190px; padding: 22px; display: flex; flex-direction: column; justify-content: center;
+      align-items: flex-start; gap: 10px; text-align: left; cursor: pointer; color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, .28); border-radius: 14px;
+      background: linear-gradient(145deg, rgba(30, 41, 59, .82), rgba(8, 13, 22, .9));
+      transition: border-color .16s ease, transform .16s ease;
+    }
+    .mode-route:hover { transform: translateY(-2px); border-color: rgba(245, 158, 11, .65); }
+    .mode-route i { color: #fbbf24; font-size: 1.8rem; }
+    .mode-route strong { font-size: 1rem; }
+    @media (max-width: 600px) {
+      .mode-route-grid { grid-template-columns: 1fr; }
+      .mode-route { min-height: 130px; }
+    }
 
     .lobby-header {
       display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -307,12 +407,6 @@ const UX_UI_STYLES = String.raw`
     .room-item strong { font-size: 0.9rem; color: #f8fafc; }
     .room-item small { color: var(--muted); display: block; font-size: 0.74rem; margin-top: 2px; }
 
-    #character-card { width: 540px; max-width: 94vw; }
-    .character-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 16px 0; }
-    .character-options .form-group { margin: 0; }
-    .character-actions { display: flex; gap: 10px; }
-    .character-actions .btn { flex: 1; }
-
     /* Settings */
     #settings-overlay { z-index: 60; }
     .settings-card { width: 880px; max-height: 92vh; overflow-y: auto; }
@@ -378,7 +472,44 @@ const UX_UI_STYLES = String.raw`
 
     /* Gunsmith / Attachment Shop */
     #attachment-overlay { z-index: 65; }
-    .attachment-card { width: 700px; max-width: 95vw; max-height: 94vh; overflow-y: auto; }
+    .attachment-card { width: 1320px; max-width: 98vw; max-height: 96vh; overflow-y: auto; }
+    .attachment-workbench { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(340px, .85fr); gap: 14px; align-items: start; }
+    .weapon-preview-panel { min-width: 0; position: sticky; top: 0; }
+    .weapon-preview-stage {
+      position: relative; height: min(52vh, 470px); min-height: 280px; overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, .24); border-radius: 14px;
+      background: radial-gradient(ellipse at 50% 45%, rgba(52, 71, 91, .72), rgba(8, 13, 22, .98) 72%);
+      touch-action: none;
+    }
+    #attachment-preview-canvas {
+      width: 100%; height: 100%; display: block; cursor: grab; touch-action: none;
+    }
+    #attachment-preview-canvas:active { cursor: grabbing; }
+    .weapon-preview-hint { position: absolute; left: 12px; bottom: 10px; color: #cbd5e1; font-size: .72rem; pointer-events: none; text-shadow: 0 2px 6px #000; }
+    .weapon-preview-status { min-height: 20px; margin-top: 6px; color: var(--muted); font-size: .76rem; }
+    .weapon-sim-controls, .weapon-focus-controls { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+    .weapon-sim-controls .btn, .weapon-focus-controls .btn { width: auto; padding: 7px 10px; font-size: .76rem; }
+    .weapon-focus-controls .btn.active { border-color: var(--gold); color: #fde68a; background: rgba(245, 158, 11, .16); }
+    .weapon-slow-control { display: flex; align-items: center; gap: 8px; margin-top: 9px; color: #cbd5e1; font-size: .76rem; }
+    .weapon-slow-control input { flex: 1; accent-color: var(--gold); }
+    .attachment-editor { min-width: 0; }
+    .attachment-grid { max-height: 48vh; overflow-y: auto; padding: 2px 3px 4px 0; }
+    .attachment-total { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 11px 12px; border-radius: 10px; color: #fde68a; background: rgba(245, 158, 11, .12); border: 1px solid rgba(245, 158, 11, .3); font-weight: 800; }
+    .attachment-error { min-height: 18px; margin-top: 5px; color: #fca5a5; font-size: .76rem; }
+    @media (max-width: 820px) {
+      .attachment-workbench { grid-template-columns: 1fr; }
+      .weapon-preview-panel { position: static; }
+      .weapon-preview-stage { height: 34vh; min-height: 220px; }
+      .attachment-grid { max-height: none; }
+      .lobby-profile-panel { top: 10px; left: 10px; gap: 7px; padding: 8px; max-width: calc(100vw - 20px); }
+      .lobby-profile-panel .lobby-avatar-badge { display: none; }
+      .lobby-profile-panel .lobby-actions .btn { padding: 6px 8px !important; }
+      .lobby-bag-button { right: 10px; width: 68px; min-height: 76px; font-size: .73rem; }
+      .lobby-loadout-drawer { right: 88px; width: min(420px, calc(100vw - 100px)); max-height: 76vh; }
+      .lobby-mode-button { right: 10px; bottom: 10px; min-width: 0; }
+      .lobby-orbit-hint { bottom: 18px; left: 10px; transform: none; max-width: 48vw; }
+      .lobby-character-editor { left: 10px; bottom: 62px; width: min(360px, calc(100vw - 20px)); max-height: 58vh; }
+    }
     .coin-pill {
       display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px;
       background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35);
@@ -793,7 +924,7 @@ const UX_UI_MARKUP = String.raw`
       <div class="brand">
         <div class="brand-badge"><i class="ri-crosshair-2-line"></i> TACTICAL COMBAT SIMULATOR</div>
         <h1>3D STRIKE</h1>
-        <p>Abandoned City • Physics Ragdoll • Tactical AI</p>
+        <p>Daylight Combat • Physics Ragdoll • Tactical AI</p>
       </div>
       <div class="tabs">
         <button class="tab-btn active" id="tab-login"><i class="ri-login-circle-line"></i> เข้าสู่ระบบ</button>
@@ -819,8 +950,8 @@ const UX_UI_MARKUP = String.raw`
 
   <div id="lobby-screen" class="screen hidden">
     <div class="card" id="lobby-card">
-      <div style="display:flex; flex-direction:column; gap:12px;">
-        <div class="lobby-header">
+      <div id="lobby-home" class="lobby-page">
+        <div class="lobby-profile-panel">
           <div class="lobby-profile">
             <div class="lobby-avatar-badge"><i class="ri-shield-star-line"></i></div>
             <div>
@@ -829,17 +960,22 @@ const UX_UI_MARKUP = String.raw`
             </div>
           </div>
           <div class="lobby-actions">
-            <button class="btn btn-ghost" style="width:auto; padding:7px 12px; font-size:0.8rem;" id="btn-open-character"><i class="ri-user-smile-line"></i> ตัวละคร</button>
+            <button class="btn btn-ghost" style="width:auto; padding:7px 12px; font-size:0.8rem;" id="btn-open-character"><i class="ri-user-smile-line"></i> จัดการตัวละคร</button>
             <button class="btn btn-ghost" style="width:auto; padding:7px 12px; font-size:0.8rem;" id="btn-open-settings-lobby"><i class="ri-settings-3-line"></i> ตั้งค่า</button>
             <button class="btn btn-ghost" style="width:auto; padding:7px 12px; font-size:0.8rem; color:#fca5a5;" id="btn-logout"><i class="ri-logout-box-r-line"></i> ออก</button>
           </div>
         </div>
 
-        <div class="section-box">
-          <div class="section-title">
-            <span class="section-title-label">${gameIconImg('ak47', 'Loadout', 'gx-icon gx-icon-sm')} คลังอาวุธเริ่มต้น (Loadout)</span>
-          </div>
-          <div class="loadout-grid">
+        <button class="lobby-bag-button" id="btn-toggle-lobby-loadout" type="button" aria-haspopup="dialog" aria-label="เปิดคลังอาวุธ 3D">
+          <i class="ri-briefcase-line" aria-hidden="true"></i><span>จัดการอาวุธ</span>
+        </button>
+        <aside class="lobby-loadout-drawer hidden" id="lobby-loadout-drawer" aria-label="จัดการอาวุธ">
+          <div class="section-box">
+            <div class="section-title">
+              <span class="section-title-label">${gameIconImg('ak47', 'Loadout', 'gx-icon gx-icon-sm')} คลังอาวุธเริ่มต้น</span>
+              <button class="btn btn-ghost" type="button" id="btn-close-lobby-loadout" style="width:auto;padding:4px 9px;" aria-label="ปิดคลังอาวุธ">×</button>
+            </div>
+            <div class="loadout-grid">
             <div class="weapon-select-card">
               <label><span>1. ปืนหลัก</span><span class="slot-tag">PRIMARY</span></label>
               <select id="sel-primary"></select>
@@ -865,66 +1001,107 @@ const UX_UI_MARKUP = String.raw`
               <div class="weapon-stats" id="stat-grenade"></div>
             </div>
           </div>
-          <button class="btn btn-ghost" style="width:100%; margin-top:10px; border-color:rgba(245,158,11,0.35); color:#fde68a;" id="btn-open-attachments-lobby">
-            <i class="ri-tools-line"></i> ร้านค้าปรับแต่งอาวุธ (B / Coins)
+            <button class="btn btn-ghost" style="width:100%; margin-top:10px; border-color:rgba(245,158,11,0.35); color:#fde68a;" id="btn-open-attachments-lobby">
+              <i class="ri-tools-line"></i> ร้านค้าปรับแต่งอาวุธ (B / Coins)
+            </button>
+          </div>
+        </aside>
+        <div class="lobby-orbit-hint">คลิกซ้ายค้างแล้วลากเพื่อหมุนมุมกล้องรอบตัวละคร</div>
+        <section id="lobby-character-editor" class="lobby-character-editor hidden" aria-label="เลือกโมเดลตัวละคร">
+          <div class="lobby-character-editor-head">
+            <span><i class="ri-user-settings-line" aria-hidden="true"></i> <span>ตัวละคร</span></span>
+            <button class="btn btn-ghost" type="button" id="btn-cancel-character" aria-label="ปิดตัวเลือกตัวละคร" style="width:auto;padding:5px 9px;">×</button>
+          </div>
+          <div class="lobby-character-genders" role="group" aria-label="เลือกโมเดลตัวละคร">
+            <button class="lobby-character-gender" type="button" id="character-gender-male" aria-label="หน่วยรบชาย" title="หน่วยรบชาย"><i class="ri-men-line"></i><span>ชาย</span></button>
+            <button class="lobby-character-gender" type="button" id="character-gender-female" aria-label="หน่วยรบหญิง" title="หน่วยรบหญิง"><i class="ri-women-line"></i><span>หญิง</span></button>
+          </div>
+          <div class="lobby-character-choice-group">
+            <div class="lobby-character-choice-title"><i class="ri-user-smile-line"></i><span>ทรงผม / หมวก</span></div>
+            <div id="character-hairstyle-options" class="lobby-character-choice-list"></div>
+          </div>
+          <div class="lobby-character-choice-group">
+            <div class="lobby-character-choice-title"><i class="ri-shirt-line"></i><span>เสื้อชั้นใน</span></div>
+            <div id="character-innerwear-options" class="lobby-character-choice-list"></div>
+          </div>
+          <div class="lobby-character-choice-group">
+            <div class="lobby-character-choice-title"><i class="ri-shield-line"></i><span>เสื้อคลุม / เกราะ</span></div>
+            <div id="character-outerwear-options" class="lobby-character-choice-list"></div>
+          </div>
+          <div class="lobby-character-choice-group">
+            <div class="lobby-character-choice-title"><i class="ri-footprint-line"></i><span>ถุงเท้า / ปลอกขา</span></div>
+            <div id="character-legwear-options" class="lobby-character-choice-list"></div>
+          </div>
+          <div class="lobby-character-choice-group">
+            <div class="lobby-character-choice-title"><i class="ri-body-scan-line"></i><span>กางเกง / กระโปรง</span></div>
+            <div id="character-bottom-options" class="lobby-character-choice-list"></div>
+          </div>
+          <div id="character-selection-status" class="msg-error" aria-live="polite"></div>
+          <div class="character-actions">
+            <button class="btn btn-primary" id="btn-save-character"><i class="ri-check-line"></i> ใช้ตัวละครนี้</button>
+          </div>
+        </section>
+        <button class="btn btn-gold lobby-mode-button" id="btn-open-mode-select"><i class="ri-play-fill"></i> เลือกโหมดเกม</button>
+      </div>
+
+      <div id="game-mode-screen" class="lobby-page hidden">
+        <div class="lobby-page-heading">
+          <button class="btn btn-ghost" id="btn-back-lobby-home"><i class="ri-arrow-left-line"></i> กลับคลังอาวุธ</button>
+          <h2>เลือกโหมดการเล่น</h2>
+        </div>
+        <div class="mode-route-grid">
+          <button type="button" class="mode-route" id="btn-open-offline-config">
+            <i class="ri-robot-2-line"></i><strong>เล่นออฟไลน์</strong>
+          </button>
+          <button type="button" class="mode-route" id="btn-open-online-config">
+            <i class="ri-global-line"></i><strong>เล่นออนไลน์</strong>
           </button>
         </div>
+      </div>
 
+      <div id="offline-lobby-page" class="lobby-page hidden">
+        <div class="lobby-page-heading">
+          <button class="btn btn-ghost" id="btn-back-game-modes"><i class="ri-arrow-left-line"></i> กลับเลือกโหมด</button>
+          <h2><i class="ri-robot-2-line"></i> ตั้งค่าเกมออฟไลน์</h2>
+        </div>
         <div class="section-box">
-          <div class="section-title">
-            <span class="section-title-label"><i class="ri-robot-2-line"></i> โหมดออฟไลน์ (Offline AI)</span>
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-bottom:10px;">
-            <div class="form-group" style="margin:0;"><label>รูปแบบเกม</label><select id="offline-gamemode"><option value="tdm">Team Deathmatch (เกิดใหม่ตลอด)</option><option value="permadeath">Permadeath (สิงร่างบอทที่รอด / ศพไม่หาย)</option><option value="deathmatch">Deathmatch 1v49 • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน • วงพายุ + ยานพาหนะ</option></select></div>
+          <div class="form-group"><label for="offline-gamemode">รูปแบบการแข่งขัน</label><select id="offline-gamemode"><option value="tdm">Team Deathmatch • เกิดใหม่ได้</option><option value="permadeath">Permadeath • ไม่เกิดใหม่อัตโนมัติ</option><option value="deathmatch">Deathmatch • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select></div>
+          <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px;">
             <div class="form-group" style="margin:0;"><label>ความยากบอท</label><select id="offline-diff"><option value="dumb">เอ๋อ (Dumb)</option><option value="easy">ง่าย (Easy)</option><option value="normal">ปกติ (Normal)</option><option value="hard" selected>ยาก (Hard)</option><option value="pro">เท่าผู้เล่น (Pro)</option></select></div>
             <div class="form-group" style="margin:0;"><label>ระบบเลือด</label><select id="offline-health-mode"><option value="bodyparts">บาดเจ็บตามส่วนต่าง ๆ ของร่างกาย</option><option value="single">HP 100% หลอดเดียว</option></select></div>
             <div class="form-group" style="margin:0;"><label>จำนวนผู้เล่น</label><select id="offline-bots"><option value="2">1 vs 1 (2 คน)</option><option value="6" selected>3 vs 3 (6 คน)</option><option value="10">5 vs 5 (10 คน)</option><option value="20">10 vs 10 (20 คน)</option><option value="40">20 vs 20 (40 คน)</option><option value="60">30 vs 30 (60 คน)</option><option value="100">50 vs 50 (100 คน)</option></select></div>
+            <div class="form-group" style="margin:0;"><label>กระสุนบอท</label><select id="offline-bot-ammo"><option value="limited" selected>จำกัด</option><option value="unlimited">ไม่จำกัด (ยังต้องรีโหลด)</option></select></div>
             <div class="form-group" style="margin:0;"><label>ทีม &amp; เวลา (นาที)</label><div style="display:flex; gap:6px;"><select id="offline-team"><option value="red">ทีมแดง</option><option value="blue">ทีมน้ำเงิน</option></select><input type="number" id="offline-minutes" min="1" max="60" value="5" style="width:72px;" /></div></div>
             <div class="form-group hidden" id="offline-br-team-mode-group" style="margin:0;"><label>รูปแบบทีม Battle Royale</label><select id="offline-br-team-mode"><option value="solo">Solo • เดี่ยว</option><option value="duo">Duo • ทีมละ 2</option><option value="squad" selected>Squad • ทีมละ 4</option></select></div>
-            <div class="form-group" style="margin:0;"><label>แผนที่</label><select id="offline-map"><option value="default">แมพเริ่มต้น (ในเกม)</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Battle Royale Island</option></select></div>
+            <div class="form-group" style="margin:0;"><label>แผนที่</label><select id="offline-map"><option value="city_original" selected>เมืองเดิม • เที่ยงวัน</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Republic of Aurelia</option></select></div>
           </div>
-          <button class="btn btn-gold" style="width:100%;" id="btn-start-offline"><i class="ri-play-fill"></i> เริ่มรบโหมดออฟไลน์</button>
+          <button class="btn btn-gold" style="width:100%; margin-top:12px;" id="btn-start-offline"><i class="ri-play-fill"></i> เริ่มเกมออฟไลน์</button>
         </div>
       </div>
 
-      <div style="display:flex; flex-direction:column; gap:10px;">
-        <div class="section-box" style="flex:1; display:flex; flex-direction:column;">
-          <div class="section-title">
-            <span class="section-title-label"><i class="ri-global-line"></i> โหมดออนไลน์ (Firebase RTDB)</span>
-            <button class="btn btn-ghost" style="width:auto; padding:5px 11px; font-size:0.75rem;" id="btn-refresh-rooms"><i class="ri-refresh-line"></i> รีเฟรชห้อง</button>
-          </div>
-          <div id="online-status-note" style="font-size:0.77rem; color:var(--muted); margin-bottom:8px; padding:6px 10px; border-radius:8px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.06);"></div>
+      <div id="online-lobby-page" class="lobby-page hidden">
+        <div class="lobby-page-heading">
+          <button class="btn btn-ghost" id="btn-back-online-mode-select"><i class="ri-arrow-left-line"></i> กลับเลือกโหมด</button>
+          <h2><i class="ri-global-line"></i> ห้องออนไลน์</h2>
+        </div>
+        <div id="online-status-note" style="font-size:0.77rem; color:var(--muted); padding:8px 10px; border-radius:8px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.06);"></div>
+        <div class="section-box">
+          <div class="section-title"><span class="section-title-label">ห้องที่เปิดอยู่</span><button class="btn btn-ghost" style="width:auto; padding:5px 11px; font-size:0.75rem;" id="btn-refresh-rooms"><i class="ri-refresh-line"></i> รีเฟรช</button></div>
           <div class="room-list" id="room-list"><div style="color:var(--muted); font-size:0.84rem; text-align:center; padding:18px;">กำลังโหลดรายชื่อห้อง...</div></div>
-          <div style="margin-top:auto; border-top:1px solid var(--border); padding-top:12px;">
-            <div class="form-group"><label>สร้างห้องออนไลน์ (ชื่อห้อง / ทีม / เวลา)</label><div style="display:flex; gap:6px;"><input type="text" id="new-room-name" placeholder="Abandoned City" maxlength="24" /><select id="online-team" style="width:118px;"><option value="red">ทีมแดง</option><option value="blue">ทีมน้ำเงิน</option></select><input type="number" id="online-minutes" min="1" max="60" value="5" style="width:70px;" /></div></div>
-            <div class="form-group"><label>โหมดออนไลน์</label><select id="online-mode"><option value="tdm">Team Deathmatch</option><option value="deathmatch">Deathmatch 1v49 • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select></div>
-            <div class="form-group"><label>ระบบเลือด (โฮสต์เลือกใช้ทั้งห้อง)</label><select id="online-health-mode"><option value="bodyparts">บาดเจ็บตามส่วนต่าง ๆ ของร่างกาย</option><option value="single">HP 100% หลอดเดียว</option></select></div>
-            <div class="form-group hidden" id="online-br-team-mode-group"><label>รูปแบบทีม Battle Royale</label><select id="online-br-team-mode"><option value="solo">Solo • เดี่ยว</option><option value="duo">Duo • ทีมละ 2</option><option value="squad" selected>Squad • ทีมละ 4</option></select></div>
-            <div class="form-group"><label>แผนที่</label><select id="online-map"><option value="default">แมพเริ่มต้น (ในเกม)</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Battle Royale Island</option></select></div>
-            <div class="form-group" id="online-tdm-settings"><label>ขนาดทีม / เป้าคะแนน (โหมด Team Deathmatch)</label><div style="display:flex; gap:6px;"><select id="online-perteam"><option value="1">1 vs 1</option><option value="2">2 vs 2</option><option value="3">3 vs 3</option><option value="5" selected>5 vs 5</option><option value="10">10 vs 10</option></select><select id="online-score"><option value="25">ถึง 25 คะแนน</option><option value="50" selected>ถึง 50 คะแนน</option><option value="100">ถึง 100 คะแนน</option></select></div></div>
-            <button class="btn btn-blue" style="width:100%;" id="btn-create-room"><i class="ri-add-circle-line"></i> สร้างห้อง &amp; เข้าห้องรอ</button>
-          </div>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="character-screen" class="screen hidden">
-    <div class="card" id="character-card">
-      <div class="brand">
-        <div class="brand-badge"><i class="ri-user-settings-line"></i> OPERATOR CUSTOMIZATION</div>
-        <h1>เลือกตัวละคร</h1>
-        <p>ปรับแต่งรูปลักษณ์ของตัวละครที่จะใช้ในทุกโหมด</p>
-      </div>
-      <div class="character-options">
-        <div class="form-group"><label for="character-gender">ตัวละคร</label><select id="character-gender"><option value="male">หน่วยรบชาย</option><option value="female">หน่วยรบหญิง</option></select></div>
-        <div class="form-group"><label for="character-hairstyle">ทรงผม / หมวก</label><select id="character-hairstyle"></select></div>
-        <div class="form-group" style="grid-column:1/-1;"><label for="character-outfit">ชุด</label><select id="character-outfit"></select></div>
-      </div>
-      <div id="character-selection-status" class="msg-error" aria-live="polite"></div>
-      <div class="character-actions">
-        <button class="btn btn-ghost" id="btn-cancel-character"><i class="ri-arrow-left-line"></i> กลับ</button>
-        <button class="btn btn-primary" id="btn-save-character"><i class="ri-check-line"></i> ใช้ตัวละครนี้</button>
+        <div class="section-box">
+          <div class="section-title"><span class="section-title-label">สร้างห้องออนไลน์</span></div>
+          <div class="form-group"><label for="online-mode">รูปแบบการแข่งขัน</label><select id="online-mode"><option value="tdm">Team Deathmatch</option><option value="deathmatch">Deathmatch • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select></div>
+          <div class="form-group"><label>ชื่อห้อง / ทีม / เวลา (นาที)</label><div style="display:flex; gap:6px;"><input type="text" id="new-room-name" placeholder="New York" maxlength="24" /><select id="online-team" style="width:118px;"><option value="red">ทีมแดง</option><option value="blue">ทีมน้ำเงิน</option></select><input type="number" id="online-minutes" min="1" max="60" value="5" style="width:70px;" /></div></div>
+          <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px;">
+            <div class="form-group"><label>ระบบเลือด</label><select id="online-health-mode"><option value="bodyparts">บาดเจ็บตามส่วนต่าง ๆ ของร่างกาย</option><option value="single">HP 100% หลอดเดียว</option></select></div>
+            <div class="form-group hidden" id="online-br-team-mode-group"><label>รูปแบบทีม Battle Royale</label><select id="online-br-team-mode"><option value="solo">Solo • เดี่ยว</option><option value="duo">Duo • ทีมละ 2</option><option value="squad" selected>Squad • ทีมละ 4</option></select></div>
+            <div class="form-group"><label>กระสุนบอท</label><select id="online-bot-ammo"><option value="limited" selected>จำกัด</option><option value="unlimited">ไม่จำกัด (ยังต้องรีโหลด)</option></select></div>
+            <div class="form-group"><label>แผนที่</label><select id="online-map"><option value="city_original" selected>เมืองเดิม • เที่ยงวัน</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Republic of Aurelia</option></select></div>
+            <div class="form-group" id="online-tdm-settings"><label>ขนาดทีม / เป้าคะแนน</label><div style="display:flex; gap:6px;"><select id="online-perteam"><option value="1">1 vs 1</option><option value="2">2 vs 2</option><option value="3">3 vs 3</option><option value="5" selected>5 vs 5</option><option value="10">10 vs 10</option></select><select id="online-score"><option value="25">ถึง 25 คะแนน</option><option value="50" selected>ถึง 50 คะแนน</option><option value="100">ถึง 100 คะแนน</option></select></div></div>
+          </div>
+          <button class="btn btn-blue" style="width:100%; margin-top:4px;" id="btn-create-room"><i class="ri-add-circle-line"></i> สร้างห้อง &amp; เข้าห้องรอ</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1045,11 +1222,14 @@ const UX_UI_MARKUP = String.raw`
             <div class="gfx-row" data-cat="graphics"><span>เสียง VFX: <b id="val-vfx-vol">100%</b></span><input type="range" id="set-vfx-vol" min="0" max="100" step="5" value="100" /></div>
             <div class="gfx-row" data-cat="graphics"><span>เสียง BGM: <b id="val-bgm-vol">100%</b></span><input type="range" id="set-bgm-vol" min="0" max="100" step="5" value="100" /></div>
             <div class="gfx-row" data-cat="graphics"><span>แสดงตัวเลข FPS</span><input type="checkbox" id="set-show-fps" checked /></div>
+            <div class="gfx-row" data-cat="graphics"><span>โมชั่นเบลอตอนหันกล้อง</span><input type="checkbox" id="set-motion-blur" checked /></div>
             <div class="gfx-row" data-cat="graphics"><span>ความละเอียดภาพ: <b id="val-res">100%</b></span><input type="range" id="set-res" min="0.5" max="1.5" step="0.1" value="1.0" /></div>
             <div class="gfx-row" data-cat="mobile"><span>ความคมชัดมือถือ: <b id="val-mobile-sharpness">1.0x</b></span><input type="range" id="set-mobile-sharpness" min="0.5" max="1.5" step="0.1" value="1.0" /></div>
             <div class="gfx-row" data-cat="graphics"><span>เงา (PCF • 1024)</span><input type="checkbox" id="set-shadows" checked /></div>
             <div class="gfx-row" data-cat="graphics"><span>ความละเอียดเงา</span><select id="set-shadow-res"><option value="1024" selected>มาตรฐาน (1024)</option></select></div>
             <div class="gfx-row" data-cat="graphics"><span>ระยะมองเห็น (Fog): <b id="val-fog">260m</b></span><input type="range" id="set-fog" min="110" max="420" step="10" value="260" /></div>
+            <div class="gfx-row" data-cat="graphics"><span>ระยะเห็นโมเดลบอท: <b id="val-bot-model-distance">40m</b></span><input type="range" id="set-bot-model-distance" min="20" max="250" step="10" value="40" /></div>
+            <div class="gfx-row" data-cat="graphics"><span>มุมเห็นโมเดลบอท</span><select id="set-bot-view-angle"><option value="front">เฉพาะด้านหน้า</option><option value="partial" selected>มองเห็นบางส่วน</option><option value="all">มองเห็นทั้งหมด</option></select></div>
             <div class="gfx-row" data-cat="graphics"><span>พรีเซ็ตกราฟฟิค</span><select id="set-preset"><option value="">กำหนดเอง</option><option value="low">ต่ำ</option><option value="mid">กลาง</option><option value="high">สูง</option><option value="ultra">สูงสุด</option></select></div>
             <div class="gfx-row" data-cat="mobile"><span>FOV: <b id="val-fov">75</b></span><input type="range" id="set-fov" min="60" max="110" step="1" value="75" /></div>
             <div class="gfx-row" data-cat="mobile"><span>แสดงเส้นผม (มุมมองบุคคลที่ 1)</span><input type="checkbox" id="set-first-person-hair" /></div>
@@ -1079,11 +1259,35 @@ const UX_UI_MARKUP = String.raw`
     <div class="card attachment-card">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:10px;">
         <h2 style="color:#fde68a; display:flex; align-items:center; gap:8px;">${gameIconImg('crosshair', '', 'gx-icon')} ร้านค้าปรับแต่งอาวุธ [B ปิด]</h2>
-        <button class="btn btn-green" id="btn-close-attachments"><i class="ri-check-line"></i> บันทึก &amp; ปิด</button>
+        <button class="btn btn-ghost" style="width:auto; flex:0 0 auto;" id="btn-close-attachments" aria-label="ยกเลิกและปิด"><i class="ri-close-line"></i> ยกเลิก</button>
       </div>
-      <div class="coin-pill"><i class="ri-copper-coin-fill"></i> Coins: <b id="attachment-balance">0</b> • เปลี่ยนอุปกรณ์แต่ละครั้งจะหักเหรียญทันที</div>
-      <div class="attachment-icon-strip" id="attachment-icons" aria-label="หมวดของแต่ง"></div>
-      <div class="attachment-grid">
+      <div class="coin-pill"><i class="ri-copper-coin-fill"></i> Coins: <b id="attachment-balance">0</b> • ยืนยันยอดรวมเมื่อชำระและบันทึก</div>
+      <div class="attachment-workbench">
+        <section class="weapon-preview-panel" aria-label="ตัวอย่างและจำลองอาวุธ">
+          <div class="weapon-preview-stage"><canvas id="attachment-preview-canvas" aria-label="อาวุธ 3 มิติ หมุนด้วยการลากเมาส์"></canvas><span class="weapon-preview-hint">ลากเพื่อหมุน 360° • คลิกชิ้นส่วนเพื่อโฟกัส</span></div>
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+            <div class="weapon-preview-status" id="attachment-preview-status" aria-live="polite">กำลังเตรียมโมเดล…</div>
+            <strong id="weapon-preview-ammo" style="color:#fde68a;font-size:.8rem;white-space:nowrap;">30 / 30</strong>
+          </div>
+          <div class="weapon-focus-controls" id="weapon-focus-controls" aria-label="โฟกัสชิ้นส่วน">
+            <button type="button" class="btn btn-ghost active" data-focus="all">ทั้งหมด</button>
+            <button type="button" class="btn btn-ghost" data-focus="body">ตัวปืน</button>
+            <button type="button" class="btn btn-ghost" data-focus="barrel">ลำกล้อง</button>
+            <button type="button" class="btn btn-ghost" data-focus="magazine">แม็กกาซีน</button>
+            <button type="button" class="btn btn-ghost" data-focus="optic">ศูนย์เล็ง</button>
+            <button type="button" class="btn btn-ghost" data-focus="stock">พานท้าย</button>
+            <button type="button" class="btn btn-ghost" data-focus="accessory">อุปกรณ์เสริม</button>
+          </div>
+          <div class="weapon-sim-controls">
+            <button class="btn btn-blue" type="button" id="weapon-preview-fire"><i class="ri-crosshair-2-line"></i> ทดลองยิง</button>
+            <button class="btn btn-ghost" type="button" id="weapon-preview-reload"><i class="ri-refresh-line"></i> รีโหลด</button>
+            <button class="btn btn-ghost" type="button" id="weapon-preview-mag"><i class="ri-eject-line"></i> ถอด/ใส่แม็ก</button>
+          </div>
+          <label class="weapon-slow-control">ความเร็วจำลอง <b id="weapon-preview-speed-label">1.0×</b><input id="weapon-preview-speed" type="range" min="0.15" max="1" step="0.05" value="1"></label>
+        </section>
+        <section class="attachment-editor">
+          <div class="attachment-icon-strip" id="attachment-icons" aria-label="หมวดของแต่ง"></div>
+          <div class="attachment-grid">
         <div class="form-group"><label for="attachment-weapon">อาวุธปืน</label><select id="attachment-weapon"></select></div>
         <div class="form-group"><label for="attachment-sight">ศูนย์เล็ง</label><select id="attachment-sight"></select></div>
         <div class="form-group"><label for="attachment-mag">แมกกาซีน</label><select id="attachment-mag"></select></div>
@@ -1095,8 +1299,13 @@ const UX_UI_MARKUP = String.raw`
         <div class="form-group"><label for="attachment-flashlight">ไฟฉายปืน</label><select id="attachment-flashlight"></select></div>
         <div class="form-group"><label for="attachment-laser">เลเซอร์ช่วยเล็ง</label><select id="attachment-laser"></select></div>
         <div class="form-group"><label for="attachment-ammunition">ประเภทกระสุน</label><select id="attachment-ammunition"></select></div>
+          </div>
+          <p id="attachment-summary" class="attachment-summary-box"></p>
+          <div class="attachment-total"><span>ยอดชำระ</span><strong><span id="attachment-price-total">0</span> Coins</strong></div>
+          <div id="attachment-error" class="attachment-error" aria-live="polite"></div>
+          <button class="btn btn-green" style="width:100%; margin-top:7px;" id="btn-purchase-attachments"><i class="ri-bank-card-line"></i> ชำระและบันทึก</button>
+        </section>
       </div>
-      <p id="attachment-summary" class="attachment-summary-box"></p>
     </div>
   </div>
 

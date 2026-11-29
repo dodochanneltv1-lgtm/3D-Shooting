@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // ============================================================================
 // SHARED BUILDER & ANIMATION HELPERS (ใช้ร่วมกันทุกอาวุธในไฟล์นี้)
@@ -1311,4 +1312,4343 @@ export function animateCustomWeapon(viewmodelMesh, state, onEjectCasing) {
     }
   });
   return true;
+}
+
+// The legacy game weapon inventory uses this same runtime so its models and animations live here.
+export function createWeaponRuntime(config) {
+  const { WEAPONS, ATTACHMENT_SUPPORT, attachmentFor, getWeaponStats, getGameplay, canInspectWeapon, onInspectWeaponToggle } = config;
+  let augAssetPromise = null;
+  let augBulletAsset = null;
+  const augMagazineModels = {
+    30: ['Magazine-for-Aug-30-rounds.gltf', 'AUG_Magazine_Root'],
+    40: ['Magazine-for-Aug-40-rounds.glb', 'AUG_Mag_40rd'],
+    50: ['Magazine-for-Aug-50-rounds.glb', 'AUG_Mag_50rd'],
+    60: ['Magazine-for-Aug-60-rounds.glb', 'AUG_Mag_60rd'],
+    75: ['Magazine-for-Aug-75-rounds.glb', 'AUG_Mag_75rd'],
+    100: ['Magazine-for-Aug-100-rounds.glb', 'AUG_Mag_100rd']
+  };
+  const augMagazineAssetPromises = new Map();
+  const deagleModels = {
+    core: ['Desert-Body.glb', 'DEagle_Core_Root'],
+    magazines: {
+      7: ['Desert-MAG-7.glb', 'DEagle_Mag_007rd'],
+      10: ['Desert-MAG-10.glb', 'DEagle_Mag_010rd'],
+      14: ['Desert-MAG-14.glb', 'DEagle_Mag_014rd']
+    },
+    barrels: {
+      damage: ['DEagle-Barrel-10-Long.glb', null, 'DE_LongBrl_Socket_Muzzle', [0.01, 0, 0.14]]
+    },
+    muzzles: {
+      suppressor: ['Desert-Muzzles-Suppressor.glb', 'DEagle_Muzzle_01_Suppressor_Mesh'],
+      compensator: ['Desert-Muzzles-Compensator.glb', 'DEagle_Muzzle_02_Compensator', 'DE_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['Desert-Muzzles-Flash-hider.glb', 'DEagle_Muzzle_03_FlashHider', 'DE_FH_Socket_MuzzleFlash']
+    }
+  };
+  const glockModels = {
+    core: ['G18-Body.glb', 'G18_Core_Root'],
+    magazines: {
+      12: ['G18-Mag-lv1.glb', 'G18_Mag_017rd', 17],
+      18: ['G18-Mag-lv1.glb', 'G18_Mag_017rd', 17],
+      25: ['G18-Mag-lv2.glb', 'G18_Mag_033rd', 33],
+      30: ['G18-Mag-lv2.glb', 'G18_Mag_033rd', 33],
+      36: ['G18-Mag-lv3.glb', 'G18_Mag_050rd', 50]
+    },
+    barrels: {
+      range: ['G18-Barrel-10-Long.glb', 'G18_Barrel_01_Long_Tube', 0.152],
+      precision: ['G18-Barrel-Match.glb', 'G18_Barrel_02_Precision_Tube', 0.122]
+    },
+    muzzles: {
+      suppressor: ['G18-Muzzles-Suppressor.glb', 'G18_Muzzle_01_Suppressor', 'G18_Sup_Socket_MuzzleFlash'],
+      compensator: ['G18-Muzzles-Compensator.glb', 'G18_Muzzle_02_Compensator', 'G18_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['G18-Muzzles-Flash-Hider.glb', 'G18_Muzzle_03_FlashHider', 'G18_FH_Socket_MuzzleFlash']
+    },
+    triggers: {
+      match: ['G18-Trigger-1.glb', 'G18_Trigger_01_Precision'],
+      rapid: ['G18-Trigger-2.glb', 'G18_Trigger_02_Rapid']
+    }
+  };
+  const uspModels = {
+    core: ['USP-Body.glb', 'USP_Core_Root'],
+    magazines: {
+      12: ['USP-MAG-12.glb', 'USP_Mag_012rd', 12, 'USPM12'],
+      18: ['USP-MAG-16.glb', 'USP_Mag_016rd', 16, 'USPM16'],
+      25: ['USP-MAG-24.glb', 'USP_Mag_024rd', 24, 'USPM24']
+    },
+    barrels: {
+      range: ['USP-Barrel-Long.glb', 'USP_Barrel_01_Long', 'USP_LongBrl_Socket_Muzzle', [-0.01, 0.034, 0]],
+      precision: ['USP-Barrel-Match.glb', 'USP_Barrel_02_Precision', 'USP_PrecBrl_Socket_Muzzle', [-0.01, 0.034, 0]]
+    },
+    muzzles: {
+      suppressor: ['USP-Muzzle-Suppressor.glb', 'USP_Muzzle_01_Suppressor', 'USP_Sup_Socket_MuzzleFlash'],
+      compensator: ['USP-Muzzle-MatchComp.glb', 'USP_Muzzle_02_Compensator', 'USP_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['USP-Muzzle-FlashHider.glb', 'USP_Muzzle_03_FlashHider', 'USP_FH_Socket_MuzzleFlash']
+    },
+    triggers: {
+      match: ['USP-Trigger-Precision.glb', 'USP_Trigger_01_Precision', 'USP_Trigger_01_Precision_StopScrew'],
+      rapid: ['USP-Trigger-Rapid.glb', 'USP_Trigger_02_Rapid', 'USP_Trigger_02_Rapid_StopScrew']
+    }
+  };
+  const spasModels = {
+    core: ['Spas-12-no-bullet.glb', 'SPAS12_Core_Root'],
+    magazines: {
+      12: ['magazine-12.glb', 'SPAS_Mag_12rd'],
+      16: ['magazine-16.glb', 'SPAS_Mag_16rd'],
+      20: ['magazine-20.glb', 'SPAS_Mag_20rd'],
+      25: ['magazine-25.glb', 'SPAS_Mag_25rd']
+    },
+    ammunition: {
+      standard: ['Spas-bullet-normal.glb', 'SPAS_Shell_01_Standard'],
+      hollowPoint: ['Spas-bullet-lv2.glb', 'SPAS_Shell_02_HollowPoint'],
+      armorPiercing: ['Spas-bullet-Armor-piercing.glb', 'SPAS_Shell_03_ArmorPiercing']
+    },
+    muzzles: {
+      suppressor: ['Suppressor.glb', 'SPAS_Muzzle_01_Suppressor', 'Sup12_Socket_MuzzleFlash'],
+      compensator: ['Compensator.glb', 'SPAS_Muzzle_02_Compensator', 'Cmp12_Socket_MuzzleFlash'],
+      flashHider: ['Flash Hider.glb', 'SPAS_Muzzle_03_FlashHider', 'FH12_Socket_MuzzleFlash']
+    },
+    barrels: {
+      range: ['Long-barrel.glb', 'SPAS_Barrel_LongExt']
+    },
+    triggers: {
+      match: ['Precision trigger assembly.glb', 'SPAS_Trigger_01_Precision'],
+      rapid: ['Responsive trigger assembly.glb', 'SPAS_Trigger_02_Rapid']
+    }
+  };
+  const l115Models = {
+    core: ['L115A1.glb', 'L115A1_Core_Root'],
+    magazines: {
+      5: ['Mag-5-rd.glb', 'L115_Mag_05rd'],
+      8: ['Mag-8-rd.glb', 'L115_Mag_08rd'],
+      10: ['Mag-10-rd.glb', 'L115_Mag_10rd'],
+      12: ['Mag-12-rd.glb', 'L115_Mag_12rd'],
+      20: ['Mag-20-rd.glb', 'L115_Mag_20rd']
+    },
+    barrels: {
+      range: ['Long-Barrel.glb', 'L115_Barrel_01_Long', 'L115_Barrel_01_Long_Socket_Muzzle'],
+      damage: ['+P-High-Power-Barrel.glb', 'L115_Barrel_02_PlusP', 'L115_Barrel_02_PlusP_Socket_Muzzle'],
+      precision: ['Precision-bull-Barrel.glb', 'L115_Barrel_03_Precision', 'L115_Barrel_03_Precision_Socket_Muzzle']
+    },
+    muzzles: {
+      suppressor: ['Muzzle-Devices-Suppressor.glb', 'L115_Muzzle_01_Suppressor', 'L115_Sup_Socket_MuzzleFlash'],
+      compensator: ['Muzzle-Devices-Tank-Compensator.glb', 'L115_Muzzle_02_Compensator', 'L115_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['Muzzle-Devices-Flash-Hider.glb', 'L115_Muzzle_03_FlashHider', 'L115_FH_Socket_MuzzleFlash']
+    },
+    ammunition: {
+      standard: ['Bullet-Lv1-STD-338.glb', 'L115_Ammo_01_Standard', 'L115_Ammo_01_Standard_Casing', 'L115_Ammo_01_Standard_Projectile'],
+      hollowPoint: ['Bullet-Lv2-Hollow-Point.glb', 'L115_Ammo_02_HollowPoint', 'L115_Ammo_02_HollowPoint_Casing', 'L115_Ammo_02_HollowPoint_Projectile_HP'],
+      armorPiercing: ['Bullet-Lv3-AP-Tungsten.glb', 'L115_Ammo_03_ArmorPiercing', 'L115_Ammo_03_ArmorPiercing_Casing', 'L115_Ammo_03_ArmorPiercing_Projectile_AP']
+    }
+  };
+  const vectorModels = {
+    core: ['KRISS-Vector.glb', 'Vector_Core_Root'],
+    magazines: {
+      25: ['Mag-25-rd.glb', 'Vector_Mag_25rd'],
+      30: ['Mag-30-rd.glb', 'Vector_Mag_30rd'],
+      35: ['Mag-35-rd.glb', 'Vector_Mag_35rd'],
+      40: ['Mag-40-rd.glb', 'Vector_Mag_40rd'],
+      50: ['Mag-50-rd.glb', 'Vector_Mag_50rd'],
+      60: ['Mag-60-rd.glb', 'Vector_Mag_60rd']
+    },
+    barrels: {
+      range: ['Barrel-Long-Carbine.glb', 'Vector_Barrel_01_Long', 'VecBrlLong_Socket_Muzzle'],
+      damage: ['Barrel-+P-High-Power.glb', 'Vector_Barrel_02_PlusP', 'VecBrlPlusP_Socket_Muzzle']
+    },
+    muzzles: {
+      suppressor: ['Muzzle-Devices-Osprey-Supp.glb', 'Vector_Muzzle_01_Suppressor', 'VecSup_Socket_MuzzleFlash'],
+      compensator: ['Muzzle-Devices-Compensator.glb', 'Vector_Muzzle_02_Compensator', 'VecCmp_Socket_MuzzleFlash'],
+      flashHider: ['Muzzle-Devices-Flash-Hider.glb', 'Vector_Muzzle_03_FlashHider', 'VecFH_Socket_MuzzleFlash']
+    },
+    ammunition: {
+      standard: ['bullet-lv1-STD-45.glb', 'Vector_Ammo_01_Standard', 'Vector_Ammo_01_Standard_Casing', 'Vector_Ammo_01_Standard_Projectile'],
+      hollowPoint: ['bullet-lv2-Hollow-point.glb', 'Vector_Ammo_02_HollowPoint', 'Vector_Ammo_02_HollowPoint_Casing', 'Vector_Ammo_02_HollowPoint_Projectile_HP'],
+      armorPiercing: ['bullet-lv3-AP-Core.glb', 'Vector_Ammo_03_ArmorPiercing', 'Vector_Ammo_03_ArmorPiercing_Casing', 'Vector_Ammo_03_ArmorPiercing_Projectile_AP']
+    }
+  };
+  const thompsonModels = {
+    core: ['Thompson-Body.glb', 'Thompson_Core_Root'],
+    magazines: {
+      25: ['Thompson-MAG-25.glb', 'Thompson_Mag_025rd'],
+      30: ['Thompson-MAG-30.glb', 'Thompson_Mag_030rd'],
+      35: ['Thompson-MAG-35.glb', 'Thompson_Mag_035rd'],
+      40: ['Thompson-MAG-40.glb', 'Thompson_Mag_040rd'],
+      50: ['Thompson-MAG-50.glb', 'Thompson_Mag_050rd'],
+      60: ['Thompson-MAG-60.glb', 'Thompson_Mag_060rd']
+    },
+    barrels: {
+      range: ['Thompson-Barrels-Long.glb', 'Thompson_Barrel_01_Long', 'Thompson_Barrel_01_Long_Socket_Muzzle'],
+      damage: ['Thompson-Barrels-High-Power.glb', 'Thompson_Barrel_02_PlusP', 'Thompson_Barrel_02_PlusP_Socket_Muzzle'],
+      precision: ['Thompson-Barrels-Precision.glb', 'Thompson_Barrel_03_Precision', 'Thompson_Barrel_03_Precision_Socket_Muzzle']
+    },
+    muzzles: {
+      suppressor: ['Thompson-Devices-Supperssor.glb', 'Thompson_Muzzle_01_Suppressor', 'Thm_Sup_Socket_MuzzleFlash'],
+      compensator: ['Thompson-Devices-Cutts-Comp.glb', 'Thompson_Muzzle_02_Compensator', 'Thm_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['Thompson-Devices-Flash-hider.glb', 'Thompson_Muzzle_03_FlashHider', 'Thm_FH_Socket_MuzzleFlash']
+    },
+    stocks: {
+      tactical: ['Thompson-Buttstocks-Tactical.glb', 'Thompson_Stock_01_Tactical'],
+      heavy: ['Thompson-Buttstocks-Heavy.glb', 'Thompson_Stock_02_Heavy'],
+      lightweight: ['Thompson-Buttstocks-Light.glb', 'Thompson_Stock_03_Light'],
+      precision: ['Thompson-Buttstocks-Precision.glb', 'Thompson_Stock_04_Precision']
+    },
+    ammunition: {
+      standard: ['Thompson-bullet-1.glb', 'Thompson_Ammo_01_Standard', 'Thompson_Ammo_01_Standard_Casing', 'Thompson_Ammo_01_Standard_Projectile'],
+      hollowPoint: ['Thompson-bullet-2.glb', 'Thompson_Ammo_02_HollowPoint', 'Thompson_Ammo_02_HollowPoint_Casing', 'Thompson_Ammo_02_HollowPoint_Projectile_HP'],
+      armorPiercing: ['Thompson-bullet-3.glb', 'Thompson_Ammo_03_ArmorPiercing', 'Thompson_Ammo_03_ArmorPiercing_Casing', 'Thompson_Ammo_03_ArmorPiercing_Projectile_AP'],
+      highVelocity: ['Thompson-bullet-4.glb', 'Thompson_Ammo_04_HighVelocity', 'Thompson_Ammo_04_HighVelocity_Casing', 'Thompson_Ammo_04_HighVelocity_Projectile_HV']
+    }
+  };
+  const mk48Models = {
+    core: ['MK48-Mod0.glb', 'Mk48_Core_Root'],
+    magazines: {
+      60: ['Max-60.glb', 'Mk48_Mag_060rd'],
+      100: ['Max-100.glb', 'Mk48_Mag_100rd'],
+      150: ['Max-150.glb', 'Mk48_Mag_150rd'],
+      200: ['Max-200.glb', 'Mk48_Mag_200rd']
+    },
+    barrels: {
+      range: ['Barrels-Long-Barrel.glb', 'Mk48_Barrel_01_Long', 'Mk48_Barrel_01_Long_Socket_Muzzle'],
+      damage: ['Barrels-+P-High-Power.glb', 'Mk48_Barrel_02_PlusP', 'Mk48_Barrel_02_PlusP_Socket_Muzzle'],
+      precision: ['Barrels-Precision-Bull.glb', 'Mk48_Barrel_03_Precision', 'Mk48_Barrel_03_Precision_Socket_Muzzle']
+    },
+    muzzles: {
+      suppressor: ['Muzzle-Devices-Suppressor.glb', 'Mk48_Muzzle_01_Suppressor', 'Mk48_Sup_Socket_MuzzleFlash'],
+      compensator: ['Muzzle-Devices-Compensator.glb', 'Mk48_Muzzle_02_Compensator', 'Mk48_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['Muzzle-Devices-Flash-Hider.glb', 'Mk48_Muzzle_03_FlashHider', 'Mk48_FH_Socket_MuzzleFlash']
+    },
+    ammunition: {
+      standard: ['Bullet-Lv1-STD-7-62.glb', 'Mk48_Ammo_01_Standard', 'Mk48_Ammo_01_Standard_Casing', 'Mk48_Ammo_01_Standard_Projectile'],
+      hollowPoint: ['Bullet-Lv2-Hollow-Point.glb', 'Mk48_Ammo_02_HollowPoint', 'Mk48_Ammo_02_HollowPoint_Casing', 'Mk48_Ammo_02_HollowPoint_Projectile_HP'],
+      armorPiercing: ['Bullet-Lv3-AP-Tungsten.glb', 'Mk48_Ammo_03_ArmorPiercing', 'Mk48_Ammo_03_ArmorPiercing_Casing', 'Mk48_Ammo_03_ArmorPiercing_Projectile_AP']
+    }
+  };
+  const ak47Models = {
+    core: ['AK-47.glb', 'AK47_Core_Root'],
+    magazines: {
+      30: ['Mag-30.glb', 'AK47_Mag_030rd'],
+      40: ['Mag-40.glb', 'AK47_Mag_040rd'],
+      50: ['Mag-50.glb', 'AK47_Mag_050rd'],
+      60: ['Mag-60.glb', 'AK47_Mag_060rd'],
+      75: ['Mag-75.glb', 'AK47_Mag_075rd'],
+      100: ['Mag-100.glb', 'AK47_Mag_100rd']
+    },
+    barrels: {
+      range: ['AK-Barrels-Long-Barrel.glb', 'AK47_Barrel_01_Long', 'AK47_Barrel_01_Long_Socket_Muzzle'],
+      damage: ['AK-Barrels-+P-High-Power.glb', 'AK47_Barrel_02_PlusP', 'AK47_Barrel_02_PlusP_Socket_Muzzle'],
+      precision: ['AK-Barrels-Precision-Bull.glb', 'AK47_Barrel_03_Precision', 'AK47_Barrel_03_Precision_Socket_Muzzle']
+    },
+    muzzles: {
+      suppressor: ['Muzzle-Devices-PBS-I-Suppressor.glb', 'AK47_Muzzle_01_Suppressor', 'AK_Sup_Socket_MuzzleFlash'],
+      compensator: ['Muzzle-Devices-DTK-Compensator.glb', 'AK47_Muzzle_02_Compensator', 'AK_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['Muzzle-Devices-Flash-Hider.glb', 'AK47_Muzzle_03_FlashHider', 'AK_FH_Socket_MuzzleFlash']
+    },
+    stocks: {
+      tactical: ['Buttstocks-Tactical.glb', 'AK47_Stock_01_Tactical'],
+      heavy: ['Buttstocks-Heavy-RPK.glb', 'AK47_Stock_02_Heavy'],
+      lightweight: ['Buttstocks-Light-Fold.glb', 'AK47_Stock_03_Light'],
+      precision: ['Buttstocks-Precision.glb', 'AK47_Stock_04_Precision']
+    },
+    ammunition: {
+      standard: ['Bullet-Lv1-STD-7-62.glb', 'AK47_Ammo_01_Standard', 'AK47_Ammo_01_Standard_Casing', 'AK47_Ammo_01_Standard_Projectile'],
+      hollowPoint: ['Bullet-Lv2-Hollow-Point.glb', 'AK47_Ammo_02_HollowPoint', 'AK47_Ammo_02_HollowPoint_Casing', 'AK47_Ammo_02_HollowPoint_Projectile_HP'],
+      armorPiercing: ['Bullet-Lv3-AP-Tungsten.glb', 'AK47_Ammo_03_ArmorPiercing', 'AK47_Ammo_03_ArmorPiercing_Casing', 'AK47_Ammo_03_ArmorPiercing_Projectile_AP']
+    }
+  };
+  const m4a1Models = {
+    core: ['M4A1-Body.glb', 'M4A1_Core_Root'],
+    magazines: {
+      30: ['MAG-30.glb', 'M4A1_Mag_030rd'],
+      40: ['MAG-40.glb', 'M4A1_Mag_040rd'],
+      60: ['MAG-60.glb', 'M4A1_Mag_060rd'],
+      100: ['MAG-100.glb', 'M4A1_Mag_100rd']
+    },
+    barrels: {
+      range: ['Long-16-Barrel.glb', 'M4A1_Barrel_01_Long16', 'M4A1_Barrel_01_Long16_Socket_Muzzle'],
+      precision: ['Precision-Barrel.glb', 'M4A1_Barrel_02_Precision', 'M4A1_Barrel_02_Precision_Socket_Muzzle']
+    },
+    muzzles: {
+      suppressor: ['Muzzle-Devices-Suppressor-120c.glb', 'M4A1_Muzzle_01_Suppressor', 'M4_Sup_Socket_MuzzleFlash'],
+      compensator: ['Muzzle-Devices-Compensator-90C.glb', 'M4A1_Muzzle_02_Compensator', 'M4_Cmp_Socket_MuzzleFlash'],
+      flashHider: ['Muzzle-Devices-Flash-Hider-80C.glb', 'M4A1_Muzzle_03_FlashHider', 'M4_FH_Socket_MuzzleFlash']
+    },
+    stocks: {
+      tactical: ['Stocks-Tactical-100C.glb', 'M4A1_Stock_01_Tactical'],
+      heavy: ['Stocks-Heavy-120C.glb', 'M4A1_Stock_02_Heavy'],
+      lightweight: ['Stocks-Lightweight-90C.glb', 'M4A1_Stock_03_Light'],
+      precision: ['Stocks-Precision-130C.glb', 'M4A1_Stock_04_Precision']
+    },
+    ammunition: {
+      standard: ['Bullet-Lv1-STD-5-56.glb', 'M4A1_Ammo_01_Standard', 'M4A1_Ammo_01_Standard_Casing', 'M4A1_Ammo_01_Standard_Projectile'],
+      hollowPoint: ['Bullet-Lv2-Hollow-Point.glb', 'M4A1_Ammo_02_HollowPoint', 'M4A1_Ammo_02_HollowPoint_Casing', 'M4A1_Ammo_02_HollowPoint_Projectile_HP'],
+      armorPiercing: ['Bullet-Lv3-AP-Tungsten.glb', 'M4A1_Ammo_03_ArmorPiercing', 'M4A1_Ammo_03_ArmorPiercing_Casing', 'M4A1_Ammo_03_ArmorPiercing_Projectile_AP'],
+      highVelocity: ['Bullet-Lv4-High-Velocity.glb', 'M4A1_Ammo_04_HighVelocity', 'M4A1_Ammo_04_HighVelocity_Casing', 'M4A1_Ammo_04_HighVelocity_Projectile_HV']
+    }
+  };
+  const ak47AssetPromises = new Map();
+  const ak47LoadedAssets = new Map();
+  const m4a1AssetPromises = new Map();
+  const m4a1LoadedAssets = new Map();
+  const loadM4A1Asset = (file) => {
+    if (!m4a1AssetPromises.has(file)) {
+      const url = new URL(`./GLB/M4A1/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => {
+          const valid = validateAugAsset(asset, `M4A1 asset ${file}`);
+          m4a1LoadedAssets.set(file, valid);
+          return valid;
+        })
+        .catch((error) => {
+          m4a1AssetPromises.delete(file);
+          throw error;
+        });
+      m4a1AssetPromises.set(file, promise);
+    }
+    return m4a1AssetPromises.get(file);
+  };
+  function cloneM4A1Asset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`M4A1 asset is missing root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.userData.isWeaponOwnMesh = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function updateM4A1Magazine(group, ammoCount) {
+    const state = group?.userData?.m4a1MagazineState;
+    if (!state) return;
+    const ammo = Math.max(0, Math.min(state.capacity, Math.floor(Number(ammoCount) || 0)));
+    const ratio = ammo / Math.max(1, state.capacity);
+    if (state.capacity === 30 || state.capacity === 40) {
+      const length = state.capacity === 30 ? 0.138 : 0.195;
+      const curve = state.capacity === 30 ? 0.012 : 0.022;
+      const springLength = 0.040 - (-length + 0.004);
+      const y = ammo <= 0 ? 0.040 : 0.037 - (1 - ratio) * (0.037 - (-length + 0.020));
+      const x = y >= -0.015 ? 0 : curve * Math.pow((-0.015 - y) / (length - 0.015), 1.5);
+      if (state.follower) state.follower.position.set(x, y, 0);
+      if (state.spring) state.spring.scale.y = Math.max(0.08, (y - (-length + 0.004) - 0.004) / springLength);
+    } else if (state.capacity === 60) {
+      if (state.follower) state.follower.position.y = ammo <= 0 ? 0.040 : 0.037 - (1 - ratio) * 0.192;
+    } else if (state.capacity === 100) {
+      const progress = Math.min(1, Math.max(0, (100 - Math.max(12, ammo)) / 88));
+      if (state.rotorLeft) state.rotorLeft.rotation.x = THREE.MathUtils.degToRad(progress * 280);
+      if (state.rotorRight) state.rotorRight.rotation.x = -THREE.MathUtils.degToRad(progress * 280);
+      if (state.follower) state.follower.position.y = ammo >= 12 ? -0.036 : ammo <= 0 ? 0.040 : 0.037 - ((ammo - 1) / 11) * 0.073;
+    }
+    state.visibleRounds.forEach((round, index) => {
+      if (round) round.visible = ammo > index;
+    });
+  }
+  const loadAk47Asset = (file) => {
+    if (!ak47AssetPromises.has(file)) {
+      const url = new URL(`./GLB/AK-47/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => {
+          const valid = validateAugAsset(asset, `AK-47 asset ${file}`);
+          ak47LoadedAssets.set(file, valid);
+          return valid;
+        })
+        .catch((error) => {
+          ak47AssetPromises.delete(file);
+          throw error;
+        });
+      ak47AssetPromises.set(file, promise);
+    }
+    return ak47AssetPromises.get(file);
+  };
+  function cloneAk47Asset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`AK-47 asset is missing root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.userData.isWeaponOwnMesh = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function getMagazineAnimationRange(animations, node, property) {
+    if (!node) return null;
+    const suffix = `${node.name}.${property}`;
+    const track = animations.flatMap((clip) => clip.tracks).find((candidate) => candidate.name.endsWith(suffix));
+    if (!track?.times.length) return null;
+    const valueSize = track.values.length / track.times.length;
+    if (valueSize !== 3) return null;
+    return {
+      start: new THREE.Vector3().fromArray(track.values, 0),
+      end: new THREE.Vector3().fromArray(track.values, track.values.length - valueSize)
+    };
+  }
+  function updateAk47Magazine(group, ammoCount) {
+    const state = group?.userData?.ak47MagazineState;
+    if (!state) return;
+    const cap = state.capacity;
+    const ammo = Math.max(0, Math.min(cap, Math.floor(Number(ammoCount) || 0)));
+    const ratio = ammo / Math.max(1, cap);
+    if (cap <= 50) {
+      const progress = 1 - ratio;
+      state.follower.position.lerpVectors(state.followerRange.start, state.followerRange.end, progress);
+      state.spring.scale.lerpVectors(state.springRange.start, state.springRange.end, progress);
+    } else if (cap === 60) {
+      if (state.followerRange) state.follower.position.lerpVectors(state.followerRange.start, state.followerRange.end, 1 - ratio);
+    } else if (cap === 75 || cap === 100) {
+      const progress = 1 - ratio;
+      const rotation = THREE.MathUtils.degToRad(progress * 300);
+      if (state.rotor) state.rotor.rotation.x = rotation;
+      if (state.winder) state.winder.rotation.x = rotation;
+      if (state.follower) state.follower.position.y = progress < 0.85 ? -0.036 : -0.036 + ((progress - 0.85) / 0.15) * 0.078;
+    }
+  }
+  const AK47_FIRE_ACTIONS = [
+    'Anim_BCGAction.002', 'Anim_FiringPinAction.005', 'Anim_EjectCoverAction.001',
+    'Anim_HammerAction.003', 'Anim_RecoilSpringAction.002', 'Anim_TriggerAction.005'
+  ];
+  const M4A1_FIRE_ACTIONS = [
+    'Anim_BoltCarrier', 'Anim_BoltHead_Lock', 'Anim_EjectionPortCover',
+    'Anim_Hammer', 'Anim_Trigger'
+  ];
+  function playM4A1Actions(group, duration = 0, names = M4A1_FIRE_ACTIONS) {
+    const actions = group?.userData?.m4a1Actions;
+    if (!actions) return;
+    for (const name of names) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = name === 'Anim_EjectionPortCover';
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  function playAk47Actions(group, duration = 0) {
+    const actions = group?.userData?.ak47Actions;
+    if (!actions) return;
+    for (const name of AK47_FIRE_ACTIONS) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  function createAk47BulletVisual(weaponId, ammunitionId = null) {
+    const ammo = ammunitionId || attachmentFor(weaponId).ammunition || 'standard';
+    const info = ak47Models.ammunition[ammo] || ak47Models.ammunition.standard;
+    const asset = ak47LoadedAssets.get(info[0]);
+    if (!asset) return null;
+    const ammoRoot = cloneAk47Asset(asset, info[1], true);
+    const projectile = ammoRoot.getObjectByName(info[3]);
+    if (!projectile) throw new Error(`AK-47 ammunition "${ammo}" is missing its projectile model.`);
+    const visual = projectile.clone(true);
+    visual.position.set(0, 0, 0);
+    visual.rotation.set(0, 0, 0);
+    visual.scale.set(1, 1, 1);
+    visual.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.userData.isWeaponOwnMesh = true;
+      node.castShadow = false;
+      node.receiveShadow = false;
+    });
+    visual.userData.ak47AmmoPart = 'projectile';
+    visual.userData.ak47AmmoId = ammo;
+    return visual;
+  }
+  function createM4A1BulletVisual(weaponId, ammunitionId = null) {
+    const ammo = ammunitionId || attachmentFor(weaponId).ammunition || 'standard';
+    const info = m4a1Models.ammunition[ammo] || m4a1Models.ammunition.standard;
+    const asset = m4a1LoadedAssets.get(info[0]);
+    if (!asset) return null;
+    const ammoRoot = cloneM4A1Asset(asset, info[1], true);
+    const projectile = ammoRoot.getObjectByName(info[3]);
+    if (!projectile) throw new Error(`M4A1 ammunition "${ammo}" is missing its projectile model.`);
+    const visual = projectile.clone(true);
+    visual.position.set(0, 0, 0);
+    visual.rotation.set(0, 0, 0);
+    visual.scale.set(1, 1, 1);
+    visual.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.userData.isWeaponOwnMesh = true;
+      node.castShadow = false;
+      node.receiveShadow = false;
+    });
+    visual.userData.m4a1AmmoPart = 'projectile';
+    visual.userData.m4a1AmmoId = ammo;
+    return visual;
+  }
+  const mk48AssetPromises = new Map();
+  const loadMk48Asset = (file) => {
+    if (!mk48AssetPromises.has(file)) {
+      const url = new URL(`./GLB/MK48 Mod0/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `MK48 asset ${file}`))
+        .catch((error) => {
+          mk48AssetPromises.delete(file);
+          throw error;
+        });
+      mk48AssetPromises.set(file, promise);
+    }
+    return mk48AssetPromises.get(file);
+  };
+  function cloneMk48Asset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`MK48 asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function playMk48Actions(group, duration = 0) {
+    const actions = group?.userData?.mk48Actions;
+    if (!actions) return;
+    for (const name of ['Anim_BCGAction', 'Anim_FiringPinAction.003', 'Anim_FeedPawlAction', 'Anim_RecoilSpringAction', 'Anim_TriggerAction.003']) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  function playMk48MagazineActions(group, duration = 0) {
+    const actions = group?.userData?.mk48MagazineActions;
+    if (!actions) return;
+    for (const action of Object.values(actions)) {
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  const l115AssetPromises = new Map();
+  const l115LoadedAssets = new Map();
+  const loadL115Asset = (file) => {
+    if (!l115AssetPromises.has(file)) {
+      const url = new URL(`./GLB/L115A1/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => {
+          const validAsset = validateAugAsset(asset, `L115A1 asset ${file}`);
+          l115LoadedAssets.set(file, validAsset);
+          return validAsset;
+        })
+        .catch((error) => {
+          l115AssetPromises.delete(file);
+          throw error;
+        });
+      l115AssetPromises.set(file, promise);
+    }
+    return l115AssetPromises.get(file);
+  };
+  function cloneL115Asset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`L115A1 asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function updateL115Magazine(group, ammoCount) {
+    const state = group?.userData?.l115MagazineState;
+    if (!state) return;
+    const ammo = Math.max(0, Math.min(state.capacity, Math.floor(Number(ammoCount) || 0)));
+    const progress = 1 - ammo / state.capacity;
+    if (state.follower) state.follower.position.y = state.followerY - progress * state.travel;
+    if (state.spring) state.spring.scale.y = Math.max(0.06, state.springScale * (1 + progress * 1.8));
+    state.rounds?.forEach((round, index) => { round.visible = index < ammo; });
+  }
+  function populateL115MagazineRounds(group) {
+    const state = group.userData.l115MagazineState;
+    const info = group.userData.l115AmmoInfo;
+    const magazine = group.userData.l115Magazine;
+    const asset = info && l115LoadedAssets.get(info[0]);
+    if (!state || !magazine || !asset || state.rounds.length) return;
+
+    const template = cloneL115Asset(asset, info[1], true);
+    template.updateWorldMatrix(true, true);
+    const roundBounds = new THREE.Box3().setFromObject(template);
+    const radius = (roundBounds.max.y - roundBounds.min.y) * 0.5;
+    const shellBounds = new THREE.Box3().setFromObject(state.shell);
+    const topY = shellBounds.max.y - radius;
+    const bottomY = state.followerY + radius;
+    const pitch = state.capacity > 1 ? (topY - bottomY) / (state.capacity - 1) : 0;
+    const centerX = shellBounds.getCenter(new THREE.Vector3()).x;
+
+    for (let index = 0; index < state.capacity; index++) {
+      const round = index === 0 ? template : template.clone(true);
+      round.position.set(centerX, topY - index * pitch, (index % 2 ? 1 : -1) * 0.0015);
+      magazine.add(round);
+      state.rounds.push(round);
+    }
+    updateL115Magazine(group, group.userData.lastAmmo ?? state.capacity);
+  }
+  function playL115Actions(group, names, duration = 0) {
+    const actions = group?.userData?.l115Actions;
+    if (!actions) return;
+    for (const name of names) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  const vectorAssetPromises = new Map();
+  const vectorLoadedAssets = new Map();
+  const loadVectorAsset = (file) => {
+    if (!vectorAssetPromises.has(file)) {
+      const url = new URL(`./GLB/KRISS Vector/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => {
+          const validAsset = validateAugAsset(asset, `KRISS Vector asset ${file}`);
+          vectorLoadedAssets.set(file, validAsset);
+          return validAsset;
+        })
+        .catch((error) => {
+          vectorAssetPromises.delete(file);
+          throw error;
+        });
+      vectorAssetPromises.set(file, promise);
+    }
+    return vectorAssetPromises.get(file);
+  };
+  const thompsonAssetPromises = new Map();
+  const thompsonLoadedAssets = new Map();
+  const loadThompsonAsset = (file) => {
+    if (!thompsonAssetPromises.has(file)) {
+      const url = new URL(`./GLB/Thompson/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => {
+          const validAsset = validateAugAsset(asset, `Thompson asset ${file}`);
+          thompsonLoadedAssets.set(file, validAsset);
+          return validAsset;
+        })
+        .catch((error) => {
+          thompsonAssetPromises.delete(file);
+          throw error;
+        });
+      thompsonAssetPromises.set(file, promise);
+    }
+    return thompsonAssetPromises.get(file);
+  };
+  function cloneThompsonAsset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`Thompson asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function updateThompsonMagazine(group, ammoCount) {
+    const state = group?.userData?.thmMagazineState;
+    if (!state) return;
+    const ammo = Math.max(0, Math.min(state.capacity, Math.floor(Number(ammoCount) || 0)));
+    const progress = state.capacity > 0 ? 1 - ammo / state.capacity : 1;
+    if (state.follower) state.follower.position.y = state.followerY - progress * state.travel;
+    if (state.spring) state.spring.scale.y = Math.max(0.06, state.springScale * (1 + progress * 1.8));
+    if (state.rotor) state.rotor.rotation.x = THREE.MathUtils.degToRad(progress * 300);
+    if (state.winder) state.winder.rotation.x = THREE.MathUtils.degToRad(progress * 300);
+    const visibleRoundCount = Math.ceil((ammo / Math.max(1, state.capacity)) * state.rounds.length);
+    state.rounds.forEach((round, index) => {
+      if (round) round.visible = index < visibleRoundCount;
+    });
+  }
+  function playThompsonActions(group, duration = 0) {
+    const actions = group?.userData?.thmActions;
+    if (!actions) return;
+    for (const action of Object.values(actions)) {
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  function cloneVectorAsset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`KRISS Vector asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function updateVectorMagazine(group, ammoCount) {
+    const state = group?.userData?.vectorMagazineState;
+    if (!state) return;
+    const ammo = Math.max(0, Math.min(state.capacity, Math.floor(Number(ammoCount) || 0)));
+    const progress = state.capacity > 0 ? 1 - ammo / state.capacity : 1;
+    if (state.follower) state.follower.position.y = state.followerY - progress * state.travel;
+    if (state.spring) state.spring.scale.y = Math.max(0.06, state.springScale * (1 + progress * 1.8));
+    if (state.rotor) state.rotor.rotation.x = THREE.MathUtils.degToRad(progress * (state.capacity >= 60 ? 300 : 280));
+  }
+  function playVectorActions(group, names, duration = 0) {
+    const actions = group?.userData?.vectorActions;
+    if (!actions) return;
+    for (const name of names) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      if (duration > 0) action.timeScale = action.getClip().duration / duration;
+      action.play();
+    }
+  }
+  function createVectorBulletVisual(weaponId, ammunitionId = null) {
+    const ammo = ammunitionId || attachmentFor(weaponId).ammunition || 'standard';
+    const info = vectorModels.ammunition[ammo] || vectorModels.ammunition.standard;
+    const asset = vectorLoadedAssets.get(info[0]);
+    if (!asset) return null;
+    const ammoRoot = cloneVectorAsset(asset, info[1], true);
+    const projectile = ammoRoot.getObjectByName(info[3]);
+    if (!projectile) throw new Error(`KRISS Vector ammunition "${ammo}" is missing its projectile model.`);
+    const visual = projectile.clone(true);
+    visual.position.set(0, 0, 0);
+    visual.rotation.set(0, 0, 0);
+    visual.scale.set(1, 1, 1);
+    visual.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+    });
+    visual.userData.vectorAmmoPart = 'projectile';
+    visual.userData.vectorAmmoId = ammo;
+    return visual;
+  }
+  function createL115BulletVisual(weaponId, ammunitionId = null) {
+    const ammo = ammunitionId || attachmentFor(weaponId).ammunition || 'standard';
+    const info = l115Models.ammunition[ammo] || l115Models.ammunition.standard;
+    const asset = l115LoadedAssets.get(info[0]);
+    if (!asset) return null;
+    const ammoRoot = cloneL115Asset(asset, info[1], true);
+    const projectile = ammoRoot.getObjectByName(info[3]);
+    if (!projectile) throw new Error(`L115A1 ammunition "${ammo}" is missing its projectile model.`);
+    const visual = projectile.clone(true);
+    visual.position.set(0, 0, 0);
+    visual.rotation.set(0, 0, 0);
+    visual.scale.set(1, 1, 1);
+    visual.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = false;
+      node.receiveShadow = false;
+    });
+    visual.userData.l115AmmoPart = 'projectile';
+    visual.userData.l115AmmoId = ammo;
+    return visual;
+  }
+  const deagleAssetPromises = new Map();
+  const loadDeagleAsset = (file) => {
+    if (!deagleAssetPromises.has(file)) {
+      const url = new URL(`./GLB/Desert Eagle/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `Desert Eagle asset ${file}`))
+        .catch((error) => {
+          deagleAssetPromises.delete(file);
+          throw error;
+        });
+      deagleAssetPromises.set(file, promise);
+    }
+    return deagleAssetPromises.get(file);
+  };
+  function cloneDeagleAsset(asset, rootName, isLite) {
+    const source = rootName ? asset.scene.getObjectByName(rootName) : asset.scene;
+    if (!source) throw new Error(`Desert Eagle asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  const glockAssetPromises = new Map();
+  const loadGlockAsset = (file) => {
+    if (!glockAssetPromises.has(file)) {
+      const url = new URL(`./GLB/Glock-18/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `Glock-18 asset ${file}`))
+        .catch((error) => {
+          glockAssetPromises.delete(file);
+          throw error;
+        });
+      glockAssetPromises.set(file, promise);
+    }
+    return glockAssetPromises.get(file);
+  };
+  function cloneGlockAsset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`Glock-18 asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  const uspAssetPromises = new Map();
+  const loadUspAsset = (file) => {
+    if (!uspAssetPromises.has(file)) {
+      const url = new URL(`./GLB/USP-Tactical/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `USP Tactical asset ${file}`))
+        .catch((error) => {
+          uspAssetPromises.delete(file);
+          throw error;
+        });
+      uspAssetPromises.set(file, promise);
+    }
+    return uspAssetPromises.get(file);
+  };
+  function cloneUspAsset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`USP Tactical asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  const DEAGLE_FIRE_ACTIONS = [
+    'Anim_Slide', 'Anim_BoltHead', 'Anim_RecoilSprings',
+    'Anim_Hammer', 'Anim_Trigger', 'Anim_FiringPin'
+  ];
+  function playDeagleActions(group, names, duration = 0) {
+    const actions = group?.userData?.deagleActions;
+    if (!actions) return;
+    for (const name of names) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setEffectiveTimeScale(duration > 0 ? action.getClip().duration / duration : 1);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      action.play();
+    }
+  }
+  const GLOCK_FIRE_ACTIONS = ['Anim_Slide', 'Anim_RecoilSpring', 'Anim_Barrel', 'Anim_Trigger'];
+  function playGlockActions(group, names, duration = 0) {
+    const actions = group?.userData?.glockActions;
+    if (!actions) return;
+    for (const name of names) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setEffectiveTimeScale(duration > 0 ? action.getClip().duration / duration : 1);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      action.play();
+    }
+  }
+  const USP_FIRE_ACTIONS = ['Anim_Slide', 'Anim_RecoilSpring', 'Anim_Barrel', 'Anim_Trigger', 'Anim_Hammer'];
+  function playUspActions(group, names, duration = 0) {
+    const actions = group?.userData?.uspActions;
+    if (!actions) return;
+    for (const name of names) {
+      const action = actions[name];
+      if (!action) continue;
+      action.reset();
+      action.setEffectiveTimeScale(duration > 0 ? action.getClip().duration / duration : 1);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      action.play();
+    }
+  }
+  const spasAssetPromises = new Map();
+  const loadSpasAsset = (file) => {
+    if (!spasAssetPromises.has(file)) {
+      const url = new URL(`./GLB/Spas-12/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `SPAS-12 asset ${file}`))
+        .catch((error) => {
+          spasAssetPromises.delete(file);
+          throw error;
+        });
+      spasAssetPromises.set(file, promise);
+    }
+    return spasAssetPromises.get(file);
+  };
+  function cloneSpasAsset(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`SPAS-12 asset is missing its model root "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  const augStockModels = {
+    original: ['AUG_Stock_00_Default.glb', 'AUG_Stock_00_Default'],
+    tactical: ['AUG_Stock_01_Tactical.glb', 'AUG_Stock_01_Tactical'],
+    heavy: ['AUG_Stock_02_Heavy.glb', 'AUG_Stock_02_Heavy'],
+    lightweight: ['AUG_Stock_03_Light.glb', 'AUG_Stock_03_Light'],
+    precision: ['AUG_Stock_04_Precision.glb', 'AUG_Stock_04_Precision']
+  };
+  const augStockAssetPromises = new Map();
+  const augMuzzleModels = {
+    suppressor: ['AUG_Muzzle_01_Suppressor.glb', 'AUG_Muzzle_01_Suppressor'],
+    compensator: ['AUG_Muzzle_02_Compensator.glb', 'AUG_Muzzle_02_Compensator'],
+    flashHider: ['AUG_Muzzle_03_FlashHider.glb', 'AUG_Muzzle_03_FlashHider']
+  };
+  const augRedDotModel = ['AUG_06_RedDot.glb', 'AUG_RedDot_Root'];
+  const augScopeModels = {
+    '2x': ['x2.glb', 'AUG_Scope_x02'],
+    '3x': ['x3.glb', 'AUG_Scope_x03'],
+    '4x': ['x4.glb', 'AUG_Scope_x04'],
+    '5x': ['x5.glb', 'AUG_Scope_x05'],
+    '6x': ['x6.glb', 'AUG_Scope_x06'],
+    '7x': ['x7.glb', 'AUG_Scope_x07'],
+    '8x': ['x8.glb', 'AUG_Scope_x08'],
+    '10x': ['x10.glb', 'AUG_Scope_x10'],
+    '12x': ['x12.glb', 'AUG_Scope_x12'],
+    '16x': ['x16.glb', 'AUG_Scope_x16'],
+    '20x': ['x20.glb', 'AUG_Scope_x20'],
+    '24x': ['x24.glb', 'AUG_Scope_x24'],
+    '32x': ['x32.glb', 'AUG_Scope_x32']
+  };
+  const augScopeModelAliases = {
+    rangefinder: '6x',
+    'v1-4': '2x',
+    'v2-6': '2x',
+    'v3-9': '3x',
+    'v4-12': '4x',
+    'v6-24': '6x',
+    'v8-32': '8x',
+    'smart-x4': '4x',
+    'smart-x6': '6x',
+    'smart-x8': '8x',
+    'smart-x2-6': '4x',
+    'smart-x4-12': '6x',
+    'smart-x3-9': '4x',
+    'smart-x6-24': '8x',
+    'smart-x8-32': '10x',
+    'thermal-x4': '4x'
+  };
+  for (const [sightId, modelId] of Object.entries(augScopeModelAliases)) {
+    augScopeModels[sightId] = augScopeModels[modelId];
+  }
+  const otherAttachmentModels = {
+    grips: {
+      vertical: ['Grip_01_Vertical.glb', 'AUG_Grip_01_Vertical'],
+      angled: ['Grip_02_Angled.glb', 'AUG_Grip_02_Angled'],
+      rubber: ['Grip_03_Rubber.glb', 'AUG_Grip_03_Rubber'],
+      handstop: ['Grip_04_HandStop.glb', 'AUG_Grip_04_HandStop']
+    },
+    lasers: {
+      red: ['Laser_01_Red.glb', 'AUG_Laser_01_Red'],
+      green: ['Laser_02_Green.glb', 'AUG_Laser_02_Green']
+    },
+    flashlights: {
+      tactical: ['Light_01_Tactical.glb', 'AUG_Light_01_Tactical'],
+      highPower: ['Light_02_HighPower.glb', 'AUG_Light_02_HighPower']
+    }
+  };
+  const augAccessoryAssetPromises = new Map();
+  function findNamedSuffix(root, suffix) {
+    let result = null;
+    root?.traverse((node) => {
+      if (!result && node.name?.endsWith(suffix)) result = node;
+    });
+    return result;
+  }
+  function validateAugAsset(asset, label) {
+    let meshCount = 0;
+    asset.scene.traverse((node) => { if (node.isMesh) meshCount++; });
+    if (!meshCount) throw new Error(`${label} glTF contains no mesh geometry.`);
+    return asset;
+  }
+  function cloneAugAttachment(asset, rootName, isLite) {
+    const source = asset.scene.getObjectByName(rootName);
+    if (!source) throw new Error(`AUG attachment is missing its root model "${rootName}".`);
+    const model = source.clone(true);
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = !isLite;
+      node.receiveShadow = true;
+    });
+    return model;
+  }
+  function mountOtherAttachment(parent, host, category, id, stats, isLite, position, rotationY = 0, fallback = null) {
+    const info = otherAttachmentModels[category]?.[id];
+    if (!info || !parent) return;
+    loadAugAccessoryAsset(info[0], 'Other').then((asset) => {
+      if (host.userData.disposed) return;
+      const model = cloneAugAttachment(asset, info[1], isLite);
+      model.position.set(position[0], position[1], position[2]);
+      model.rotation.y = rotationY;
+      parent.add(model);
+      if (category === 'flashlights') {
+        const socket = findNamedSuffix(model, 'Socket_SpotLight');
+        if (socket) {
+          const lightStats = stats?.flashlight || {};
+          const spot = new THREE.SpotLight(lightStats.color || 0xfff1c2, lightStats.intensity || 1.5, lightStats.range || 18, 0.4, 0.45);
+          const target = new THREE.Object3D();
+          target.position.x = 18;
+          socket.add(spot, target);
+          spot.target = target;
+          host.userData.weaponSpotlight = spot;
+        }
+      }
+      if (category === 'lasers') {
+        const beam = findNamedSuffix(model, 'Socket_Origin');
+        if (beam) host.userData.weaponLaserOrigin = beam;
+      }
+      if (fallback) fallback.visible = false;
+    }).catch((error) => {
+      if (!host.userData.disposed) console.error(`Failed to load ${category} model "${info[0]}":`, error);
+    });
+  }
+  function mountScopeModel(parent, host, sightId, stats, isLite, position, rotationY = 0, fallback = null) {
+    const info = augScopeModels[sightId];
+    if (!info || !parent) return;
+    loadAugAccessoryAsset(info[0], 'Scope').then((asset) => {
+      if (host.userData.disposed) return;
+      const scope = cloneAugAttachment(asset, info[1], isLite);
+      scope.position.set(position[0], position[1], position[2]);
+      scope.rotation.y = rotationY;
+      parent.add(scope);
+      const adsSocket = findNamedSuffix(scope, 'Socket_ADS_Camera');
+      if (adsSocket) {
+        host.updateWorldMatrix(true, true);
+        host.userData.adsPosition = host.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
+        host.userData.adsY = -host.userData.adsPosition.y;
+      }
+      host.userData.scopeModel = scope;
+      host.userData.scopeStats = scope.userData;
+      if (fallback) fallback.visible = false;
+    }).catch((error) => {
+      if (!host.userData.disposed) console.error(`Failed to load scope model "${info[0]}":`, error);
+    });
+  }
+  function mountRedDotModel(parent, host, isLite, position, rotationY = 0, fallback = null) {
+    loadAugAccessoryAsset(augRedDotModel[0]).then((asset) => {
+      if (host.userData.disposed) return;
+      const optic = cloneAugAttachment(asset, augRedDotModel[1], isLite);
+      optic.position.set(position[0], position[1], position[2]);
+      optic.rotation.y = rotationY;
+      const reticle = findNamedSuffix(optic, 'RedDot_Reticle');
+      if (reticle?.material) {
+        const materials = Array.isArray(reticle.material) ? reticle.material : [reticle.material];
+        for (const material of materials) if (material.emissive) material.emissiveIntensity = 20;
+      }
+      parent.add(optic);
+      const adsSocket = findNamedSuffix(optic, 'Socket_Reticle_Center') || findNamedSuffix(optic, 'Socket_ADS_Camera');
+      if (adsSocket) {
+        host.updateWorldMatrix(true, true);
+        host.userData.adsPosition = host.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
+        host.userData.adsY = -host.userData.adsPosition.y;
+      }
+      host.userData.scopeModel = optic;
+      host.userData.scopeStats = optic.userData;
+      if (fallback) fallback.visible = false;
+    }).catch((error) => {
+      if (!host.userData.disposed) console.error('Failed to load universal red-dot model:', error);
+    });
+  }
+  const loadAugAccessoryAsset = (file, folder = 'AUG') => {
+    const key = `${folder}/${file}`;
+    if (!augAccessoryAssetPromises.has(key)) {
+      const url = new URL(`./GLB/${folder}/${file}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `AUG accessory ${file}`))
+        .catch((error) => {
+          augAccessoryAssetPromises.delete(key);
+          throw error;
+        });
+      augAccessoryAssetPromises.set(key, promise);
+    }
+    return augAccessoryAssetPromises.get(key);
+  };
+  const loadAugAsset = () => {
+    if (!augAssetPromise) {
+      const loader = new GLTFLoader();
+      const glbUrl = new URL('./GLB/AUG/AUG-No-Magazine.glb', import.meta.url);
+      const gltfUrl = new URL('./GLB/AUG/AUG-No-Magazine.gltf', import.meta.url);
+      const loadGltfFallback = (error) => {
+        console.warn('Unable to use AUG-No-Magazine.glb; attempting the glTF source instead.', error);
+        return loader.loadAsync(gltfUrl.href).then((asset) => validateAugAsset(asset, 'AUG glTF'));
+      };
+      augAssetPromise = loader.loadAsync(glbUrl.href).then(
+        (asset) => {
+          try {
+            return validateAugAsset(asset, 'AUG GLB');
+          } catch (error) {
+            return loadGltfFallback(error);
+          }
+        },
+        loadGltfFallback
+      ).catch((error) => {
+        augAssetPromise = null;
+        throw error;
+      });
+    }
+    return augAssetPromise;
+  };
+  const loadAugStockAsset = (stockId) => {
+    const stockInfo = augStockModels[stockId];
+    if (!stockInfo) return Promise.reject(new Error(`Unknown AUG stock model: ${stockId}`));
+    if (!augStockAssetPromises.has(stockId)) {
+      const url = new URL(`./GLB/AUG/${stockInfo[0]}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `AUG stock ${stockId}`))
+        .catch((error) => {
+          augStockAssetPromises.delete(stockId);
+          throw error;
+        });
+      augStockAssetPromises.set(stockId, promise);
+    }
+    return augStockAssetPromises.get(stockId);
+  };
+  const loadAugMagazineAsset = (capacity) => {
+    const modelInfo = augMagazineModels[capacity];
+    if (!modelInfo) return Promise.reject(new Error(`Unsupported AUG magazine capacity: ${capacity}`));
+    if (!augMagazineAssetPromises.has(capacity)) {
+      const url = new URL(`./GLB/AUG/${modelInfo[0]}`, import.meta.url);
+      const promise = new GLTFLoader().loadAsync(url.href)
+        .then((asset) => validateAugAsset(asset, `AUG ${capacity}-round magazine`))
+        .catch((error) => {
+          augMagazineAssetPromises.delete(capacity);
+          throw error;
+        });
+      augMagazineAssetPromises.set(capacity, promise);
+    }
+    return augMagazineAssetPromises.get(capacity);
+  };
+  let augBulletAssetPromise = null;
+  const loadAugBulletAsset = () => {
+    if (!augBulletAssetPromise) {
+      const url = new URL('./GLB/AUG/AUG-Bullet.gltf', import.meta.url);
+      augBulletAssetPromise = new GLTFLoader().loadAsync(url.href).then((asset) => {
+        augBulletAsset = validateAugAsset(asset, 'AUG bullet');
+        return augBulletAsset;
+      }).catch((error) => {
+        augBulletAssetPromise = null;
+        throw error;
+      });
+    }
+    return augBulletAssetPromise;
+  };
+  function createAugBulletVisual(name) {
+    const source = augBulletAsset?.scene.getObjectByName(name);
+    if (!source) return null;
+    const visual = source.clone(true);
+    if (name === 'AUG_Ammo_556_Root') {
+      visual.position.set(0, 0, 0);
+      visual.quaternion.identity();
+      visual.scale.set(1, 1, 1);
+    }
+    visual.traverse((node) => {
+      if (!node.isMesh) return;
+      node.userData.sharedAssetResource = true;
+      node.castShadow = false;
+      node.receiveShadow = false;
+    });
+    visual.userData.augAmmoPart = name;
+    return visual;
+  }
+  function createAugMagazineState(magazine, capacity) {
+    const part = (name) => {
+      const node = magazine.getObjectByName(name);
+      if (!node) throw new Error(`AUG ${capacity}-round magazine is missing "${name}".`);
+      return node;
+    };
+    const state = { capacity, follower: null, spring: null, springs: [], rotors: [], winder: null, shell: null, ammoSlots: [] };
+    if (capacity === 30) {
+      state.follower = part('Anim_MagFollower');
+      state.spring = part('Anim_MagSpring');
+      state.shell = part('Mag_Body_Solid');
+      state.ammoSlots = Array.from({ length: 30 }, (_, index) => magazine.getObjectByName(`Socket_Ammo_${String(index + 1).padStart(2, '0')}`));
+    } else {
+      const prefix = `M${capacity}_`;
+      state.follower = part(`${prefix}Anim_MagFollower`);
+      if (capacity === 40 || capacity === 50) state.spring = part(`${prefix}Anim_MagSpring`);
+      else if (capacity === 60) state.springs = [part(`${prefix}Anim_MagSpring_L`), part(`${prefix}Anim_MagSpring_R`)];
+      else if (capacity === 75) {
+        state.rotors = [part('M75_Anim_MagRotor')];
+        state.winder = part('M75_Anim_DrumWinder');
+      } else if (capacity === 100) {
+        state.rotors = [part('M100_Anim_MagRotor_L'), part('M100_Anim_MagRotor_R')];
+      }
+    }
+    return state;
+  }
+  function updateAugMagazine(group, ammoCount, capacity = 30) {
+    const magazine = group?.userData?.magazineState;
+    if (!magazine) return;
+    const cap = magazine.capacity || capacity;
+    const ammo = Math.max(0, Math.min(cap, Math.floor(Number(ammoCount) || 0)));
+    if (cap === 30) {
+      const zFol = ammo <= 0 ? 0.046 : 0.043 - ((ammo - 1) * 0.0059);
+      if (magazine.follower) {
+        const x = zFol >= -0.028 ? 0 : 0.013 * Math.pow((-0.028 - zFol) / 0.125, 1.55);
+        magazine.follower.position.set(x, zFol, 0);
+      }
+      if (magazine.spring) magazine.spring.scale.y = Math.max(0.08, (zFol + 0.150 - 0.004) / 0.192);
+      magazine.ammoSlots.forEach((slot, index) => { if (slot) slot.visible = index < ammo; });
+      return;
+    }
+    if (cap === 40 || cap === 50) {
+      const maxDrop = cap === 40 ? 0.229 : 0.287;
+      const anchor = cap === 40 ? -0.210 : -0.270;
+      const fullLength = cap === 40 ? 0.252 : 0.312;
+      const followerY = ammo <= 0 ? 0.046 : 0.043 - ((ammo - 1) / (cap - 1)) * maxDrop;
+      magazine.follower.position.y = followerY;
+      magazine.spring.scale.y = Math.max(0.068, (followerY - anchor - 0.004) / fullLength);
+    } else if (cap === 60) {
+      const followerY = ammo <= 0 ? 0.046 : 0.043 - ((ammo - 1) / 59) * 0.218;
+      magazine.follower.position.y = followerY;
+      const springTop = Math.min(-0.050, followerY - 0.004);
+      const scale = Math.max(0.11, (springTop + 0.197) / 0.145);
+      for (const spring of magazine.springs) spring.scale.y = scale;
+    } else if (cap === 75 || cap === 100) {
+      const drumCapacity = cap - 12;
+      const progress = Math.min(1, Math.max(0, (cap - Math.max(12, ammo)) / drumCapacity));
+      const rotation = THREE.MathUtils.degToRad(progress * (cap === 75 ? 300 : 280));
+      if (cap === 75) {
+        magazine.rotors[0].rotation.x = rotation;
+        magazine.winder.rotation.x = rotation;
+      } else {
+        magazine.rotors[0].rotation.x = rotation;
+        magazine.rotors[1].rotation.x = -rotation;
+      }
+      magazine.follower.position.y = ammo >= 12 ? -0.045 : ammo <= 0 ? 0.046 : 0.043 - ((ammo - 1) / 11) * 0.088;
+    }
+  }
+  function updateMagazineInspection(group, ga, active, dt, state = group.userData.magazineState) {
+    if (!ga.mag) return false;
+    if (active && !ga.magInspectionParent) {
+      const parent = ga.mag.parent;
+      if (!parent) return false;
+      group.updateWorldMatrix(true, true);
+      ga.magInspectionTransform = {
+        parent,
+        position: ga.mag.position.clone(),
+        quaternion: ga.mag.quaternion.clone(),
+        scale: ga.mag.scale.clone()
+      };
+      group.attach(ga.mag);
+      ga.mag.visible = true;
+      ga.magInspectionBasePosition = ga.mag.position.clone();
+      ga.magInspectionBaseQuaternion = ga.mag.quaternion.clone();
+      ga.magInspectionTargetPosition = group.userData.l115Weapon
+        ? new THREE.Vector3(-0.18, 0.10, -0.08)
+        : new THREE.Vector3(-0.18, 0.10, -0.10);
+      ga.magInspectionTargetQuaternion = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(-0.38, -0.72, 0.42)
+      );
+      ga.magInspectionProgress = 0;
+      ga.magInspectionParent = parent;
+    }
+    if (!ga.magInspectionParent) return false;
+    ga.magInspectionProgress = THREE.MathUtils.damp(ga.magInspectionProgress, active ? 1 : 0, 9, dt);
+    const progress = ga.magInspectionProgress;
+    const eased = progress * progress * (3 - 2 * progress);
+    ga.mag.position.lerpVectors(ga.magInspectionBasePosition, ga.magInspectionTargetPosition, eased);
+    ga.mag.quaternion.copy(ga.magInspectionBaseQuaternion).slerp(ga.magInspectionTargetQuaternion, eased);
+    if (!active && progress < 0.005) {
+      const saved = ga.magInspectionTransform;
+      saved.parent.attach(ga.mag);
+      ga.mag.position.copy(saved.position);
+      ga.mag.quaternion.copy(saved.quaternion);
+      ga.mag.scale.copy(saved.scale);
+      ga.magInspectionParent = null;
+      ga.magInspectionTransform = null;
+      return false;
+    }
+    return true;
+  }
+    const AUG_FIRE_CLIPS = new Set([
+      'Anim_BCGAction', 'Anim_BoltHeadAction', 'Anim_FiringPinAction', 'Anim_HammerAction',
+      'Anim_RecoilSpring_LAction', 'Anim_RecoilSpring_RAction', 'Anim_TransferBar_LAction',
+      'Anim_TransferBar_RAction', 'Anim_TriggerAction', 'Mech_BCG_GroupAction',
+      'Mech_FiringPin_GroupAction', 'Mech_Hammer_PivotAction', 'Mech_TransferBar_LAction',
+      'Mech_TransferBar_RAction', 'Mech_TriggerAction'
+    ]);
+    function triggerAugFire(model) {
+      const actions = model?.userData?.augFireActions;
+      if (!actions?.length) return false;
+      const rpm = model.userData.augRpm || 650;
+      const cycle = 60 / rpm;
+      for (const action of actions) {
+        action.reset();
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = false;
+        action.timeScale = action.getClip().duration / cycle;
+        action.play();
+      }
+      return true;
+    }
+    function triggerAugChargingHandle(model) {
+      const action = model?.userData?.augChargingAction;
+      if (!action) return false;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      action.play();
+      return true;
+    }
+    function createAugWeaponModel(weaponId, weapon, isLite) {
+      const group = new THREE.Group();
+      const magGroup = new THREE.Group();
+      const boltGroup = new THREE.Group();
+      const muzzle = new THREE.Vector3(0, 0.035, -0.65);
+      const flashMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.09, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 })
+      );
+      flashMesh.position.copy(muzzle).add(new THREE.Vector3(0, 0, -0.06));
+      flashMesh.visible = false;
+      group.add(magGroup, boltGroup, flashMesh);
+      group.userData = {
+        weaponId, weaponSlot: weapon.slot, augGLB: true, magGroup, boltGroup,
+        muzzle, flashMesh, augRpm: weapon.rpm || 650
+      };
+      const stats = ATTACHMENT_SUPPORT[weaponId] ? getWeaponStats(weaponId) : null;
+      const magazineCapacity = Math.floor(Number(stats?.mag) || Number(weapon.mag) || 30);
+      group.userData.adsY = stats?.sightId === 'red-dot' ? -0.1375 : -0.2;
+      group.userData.flashMul = stats?.flashMul || 1;
+      GA.rig(group, weaponId, weapon, 'ar_aug', isLite);
+      const bulletAssetPromise = magazineCapacity === 30 ? loadAugBulletAsset() : Promise.resolve(null);
+      Promise.all([loadAugMagazineAsset(magazineCapacity), bulletAssetPromise]).then(([asset]) => {
+        if (group.userData.disposed) return;
+        const magazineInfo = augMagazineModels[magazineCapacity];
+        const magazine = cloneAugAttachment(asset, magazineInfo[1], isLite);
+        magazine.userData.capacity = magazineCapacity;
+        if (magazineCapacity === 30) {
+          for (let i = 1; i <= 30; i++) {
+            const slot = magazine.getObjectByName(`Socket_Ammo_${String(i).padStart(2, '0')}`);
+            if (!slot || slot.getObjectByName('AUG_Ammo_556_Root')) continue;
+            const bullet = createAugBulletVisual('AUG_Ammo_556_Root');
+            if (!bullet) throw new Error('AUG bullet root is missing from its glTF.');
+            slot.add(bullet);
+          }
+        }
+        group.userData.magazineState = createAugMagazineState(magazine, magazineCapacity);
+        magGroup.add(magazine);
+        const magazineSocket = group.userData.augCore?.getObjectByName('Socket_Magazine');
+        if (magazineSocket && magGroup.parent !== magazineSocket) {
+          group.remove(magGroup);
+          magazineSocket.add(magGroup);
+        }
+        updateAugMagazine(group, group.userData.lastAmmo ?? stats?.mag ?? weapon.mag, magazineCapacity);
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error(`AUG ${magazineCapacity}-round magazine failed to load:`, error);
+      });
+      loadAugAsset().then((asset) => {
+        if (group.userData.disposed) return;
+        const core = asset.scene.clone(true);
+        group.userData.augCore = core;
+        core.rotation.y = Math.PI / 2;
+        core.traverse((node) => {
+          if (!node.isMesh) return;
+          node.userData.sharedAssetResource = true;
+          node.castShadow = !isLite;
+          node.receiveShadow = true;
+        });
+        group.add(core);
+        group.userData.augCore = core;
+        const mods = attachmentFor(weaponId);
+        const ensureSocket = (name, position) => {
+          let socket = core.getObjectByName(name);
+          if (!socket) {
+            socket = new THREE.Group();
+            socket.name = name;
+            socket.position.set(position[0], position[1], position[2]);
+            core.add(socket);
+          }
+          return socket;
+        };
+        const mount = (name, object) => {
+          const socket = core.getObjectByName(name);
+          if (!socket) return false;
+          socket.add(object);
+          return true;
+        };
+        ensureSocket('Socket_Muzzle', [0.46, 0, 0]);
+        ensureSocket('Socket_Rail_Top', [0.0125, 0.052, 0]);
+        ensureSocket('Socket_Rail_Left', [0.115, 0.022, -0.0265]);
+        ensureSocket('Socket_Rail_Right', [0.115, 0.022, 0.0265]);
+        ensureSocket('Socket_Rail_Bottom', [0.09, -0.07, 0]);
+        const magazineSocket = ensureSocket('Socket_Magazine', [-0.17, -0.124, 0]);
+        ensureSocket('Socket_Chamber', [-0.07, 0, 0]);
+        ensureSocket('Socket_EjectPort', [-0.17, 0.006, 0.025]);
+        const stockSocket = ensureSocket('Socket_Stock', [-0.34, -0.03, 0]);
+        if (otherAttachmentModels.grips[mods.grip]) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+        const stockId = augStockModels[mods.stock] ? mods.stock : 'original';
+        loadAugStockAsset(stockId).then((stockAsset) => {
+          if (group.userData.disposed) return;
+          const stockModel = cloneAugAttachment(stockAsset, augStockModels[stockId][1], isLite);
+          core.traverse((node) => {
+            if (node !== stockSocket && node.name?.startsWith('Stock_')) node.visible = false;
+          });
+          stockSocket.clear();
+          stockSocket.add(stockModel);
+          group.userData.augStock = stockModel;
+          group.userData.augStockStats = stockModel.userData;
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`Failed to load AUG stock model "${stockId}":`, error);
+        });
+        if (stats?.sightId && stats.sightId !== 'iron' && stats.sightId !== 'red-dot' && !augScopeModels[mods.sight]) {
+          const optic = new THREE.Group();
+          optic.name = 'ProceduralOptic';
+          optic.add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.07), new THREE.MeshStandardMaterial({ color: 0x20242a, metalness: 0.75, roughness: 0.35 })));
+          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x171a20, metalness: 0.72, roughness: 0.3 }));
+          tube.rotation.z = Math.PI / 2;
+          optic.add(tube);
+          mount('Socket_Rail_Top', optic);
+        }
+        if (stats?.flashlight) {
+          const fallback = new THREE.Group();
+          fallback.add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.1), new THREE.MeshStandardMaterial({ color: 0x181b21, metalness: 0.7, roughness: 0.4 })));
+          fallback.add(new THREE.PointLight(stats.flashlight.color || 0xfff1c2, stats.flashlight.intensity || 1.5, stats.flashlight.range || 12, 2));
+          mount('Socket_Rail_Left', fallback);
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0], 0, fallback);
+        }
+        if (stats?.laser) {
+          const color = stats.laser.color || 0xff3333;
+          const fallback = new THREE.Group();
+          fallback.add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.025, 0.06), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4 })));
+          fallback.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(14, 0, 0)]), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.62 })));
+          mount('Socket_Rail_Right', fallback);
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0], 0, fallback);
+        }
+        const updateAugMuzzlePoint = () => {
+          const endpoint = group.userData.muzzleFlashSocket || core.getObjectByName('Socket_MuzzleExit') || core.getObjectByName('Socket_Muzzle');
+          if (!endpoint) return;
+          core.updateWorldMatrix(true, true);
+          group.updateWorldMatrix(true, false);
+          group.userData.shotOrigin = endpoint;
+          group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+          endpoint.getWorldPosition(muzzle);
+          group.worldToLocal(muzzle);
+          flashMesh.position.copy(muzzle);
+          if (!group.userData.muzzleFlashSocket) flashMesh.position.z -= 0.06;
+        };
+        const muzzleInfo = augMuzzleModels[mods.muzzle];
+        if (muzzleInfo) {
+          loadAugAccessoryAsset(muzzleInfo[0]).then((muzzleAsset) => {
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneAugAttachment(muzzleAsset, muzzleInfo[1], isLite);
+            const flashSocket = muzzleModel.getObjectByName(`${muzzleModel.name}_Socket_MuzzleFlash`);
+            if (!flashSocket) throw new Error(`AUG muzzle "${muzzleInfo[1]}" is missing its muzzle-flash socket.`);
+            const socket = core.getObjectByName('Socket_Muzzle');
+            if (!socket) throw new Error('AUG core is missing Socket_Muzzle.');
+            socket.clear();
+            socket.add(muzzleModel);
+            group.userData.augMuzzle = muzzleModel;
+            group.userData.augMuzzleStats = muzzleModel.userData;
+            group.userData.muzzleFlashSocket = flashSocket;
+            updateAugMuzzlePoint();
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error(`Failed to load AUG muzzle model "${mods.muzzle}":`, error);
+          });
+        }
+        if (mods.sight === 'red-dot') {
+          loadAugAccessoryAsset(augRedDotModel[0]).then((opticAsset) => {
+            if (group.userData.disposed) return;
+            const optic = cloneAugAttachment(opticAsset, augRedDotModel[1], isLite);
+            const reticle = optic.getObjectByName('RedDot_Reticle');
+            if (!reticle?.material) throw new Error('AUG red-dot model is missing RedDot_Reticle.');
+            const materials = Array.isArray(reticle.material) ? reticle.material : [reticle.material];
+            for (const material of materials) {
+              if (material.emissive) material.emissiveIntensity = 20;
+            }
+            const socket = core.getObjectByName('Socket_Rail_Top');
+            if (!socket) throw new Error('AUG core is missing Socket_Rail_Top.');
+            socket.clear();
+            socket.add(optic);
+            const adsSocket = findNamedSuffix(optic, 'Socket_Reticle_Center') || findNamedSuffix(optic, 'Socket_ADS_Camera');
+            if (adsSocket) {
+              group.updateWorldMatrix(true, true);
+              group.userData.adsPosition = group.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
+              group.userData.adsY = -group.userData.adsPosition.y;
+            }
+            const adsFov = Number(optic.userData.ads_fov);
+            group.userData.adsFov = Number.isFinite(adsFov) && adsFov > 0 && adsFov < 180 ? adsFov : null;
+            group.userData.augOptic = optic;
+            group.userData.augOpticStats = optic.userData;
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error('Failed to load AUG red-dot model:', error);
+          });
+        }
+        const scopeInfo = augScopeModels[mods.sight];
+        if (scopeInfo) {
+          loadAugAccessoryAsset(scopeInfo[0], 'Scope').then((scopeAsset) => {
+            if (group.userData.disposed) return;
+            const scope = cloneAugAttachment(scopeAsset, scopeInfo[1], isLite);
+            const socket = core.getObjectByName('Socket_Rail_Top');
+            if (!socket) throw new Error('AUG core is missing Socket_Rail_Top.');
+            socket.clear();
+            socket.add(scope);
+            const adsSocket = findNamedSuffix(scope, 'Socket_ADS_Camera');
+            if (adsSocket) {
+              group.updateWorldMatrix(true, true);
+              group.userData.adsPosition = group.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
+              group.userData.adsY = -group.userData.adsPosition.y;
+            }
+            group.userData.augOptic = scope;
+            group.userData.augOpticStats = scope.userData;
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error(`Failed to load AUG scope model "${scopeInfo[0]}":`, error);
+          });
+        }
+        group.remove(magGroup);
+        magazineSocket.add(magGroup);
+        updateAugMagazine(group, group.userData.lastAmmo ?? stats?.mag ?? weapon.mag, magazineCapacity);
+        updateAugMuzzlePoint();
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.augFireActions = asset.animations
+          .filter((clip) => AUG_FIRE_CLIPS.has(clip.name.replace(/\.\d+$/, '')))
+          .map((clip) => mixer.clipAction(clip));
+        const chargingClip = asset.animations.find((clip) => clip.name.replace(/\.\d+$/, '') === 'Mech_Charging_HandleAction');
+        if (chargingClip) group.userData.augChargingAction = mixer.clipAction(chargingClip);
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('AUG glTF failed to load:', error);
+      });
+      return group;
+    }
+    const bm = (w,h,d,mat,x=0,y=0,z=0) => { const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat); m.position.set(x,y,z); m.castShadow=true; return m; };
+    const cm = (rt,rb,l,seg,mat,x=0,y=0,z=0,rx=0,rz=0) => { const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,l,seg),mat); m.position.set(x,y,z); m.rotation.set(rx,0,rz); m.castShadow=true; return m; };
+    function updateSpasMagazine(group, ammoCount, capacity = 8) {
+      const state = group?.userData?.spasState;
+      if (!state) return;
+      const cap = state.capacity || capacity;
+      const ammo = Math.max(0, Math.min(cap, Math.floor(Number(ammoCount) || 0)));
+      const visibleShells = cap >= 20 ? 0 : Math.ceil((ammo / cap) * state.shellSlots.length);
+      state.shellSlots.forEach((slot, index) => {
+        if (slot) slot.visible = index < visibleShells;
+      });
+      if (cap < 20) {
+        const ratio = ammo / cap;
+        if (state.tubeFollower) state.tubeFollower.position.x = 0.095 + ratio * 0.407;
+        if (state.tubeSpring) state.tubeSpring.scale.x = Math.max(0.08, 1 - ratio * 0.9);
+      } else if (state.magazineModel) {
+        const rotor = state.magazineModel.getObjectByName(`M${cap}_Anim_MagRotor`);
+        if (rotor) rotor.rotation.x = (1 - ammo / cap) * Math.PI * 1.6;
+      }
+    }
+    function playSpasActions(group, names) {
+      const actions = group?.userData?.spasActions;
+      if (!actions) return;
+      for (const name of names) {
+        const action = actions[name];
+        if (!action) continue;
+        action.reset();
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = false;
+        action.play();
+      }
+    }
+    const SPAS_FIRE_ACTIONS = [
+      'Anim_BoltAction', 'Anim_FiringPinAction', 'Anim_HammerAction',
+      'Anim_PumpForendAction', 'Anim_ShellLifterAction', 'Anim_TriggerAction'
+    ];
+
+    // ================= GUN ANIMATION SYSTEM: มือตัวละคร / กลไกปืน / ไก / คัดปลอก / ชักลูกเลื่อน / เปลี่ยนแมก / ป้อนกระสุนทีละนัด / สายกระสุน =================
+    const GA=(()=>{
+      const V=(a,b,c)=>new THREE.Vector3(a,b,c),M=new WeakMap(),M2=new WeakMap(),sm=u=>u*u*(3-2*u),cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+      const env=(u,s=.14)=>sm(cl(Math.min(u/s,(1-u)/s)));const K=(p,a)=>{if(p<=a[0][0])return a[0].slice(1);for(let i=1;i<a.length;i++)if(p<=a[i][0]){const A=a[i-1],B=a[i],s=sm((p-A[0])/(B[0]-A[0]));return A.slice(1).map((v,j)=>v+(B[j+1]-v)*s);}return a[a.length-1].slice(1);};
+      const O=(b,x=0,y=0,z=0)=>[b[0]+x,b[1]+y,b[2]+z],L3=(a,b,w)=>[a[0]+(b[0]-a[0])*w,a[1]+(b[1]-a[1])*w,a[2]+(b[2]-a[2])*w];
+      const mt=(c,m=.4,r=.5)=>new THREE.MeshStandardMaterial({color:c,metalness:m,roughness:r});
+      const glove=mt(0x1b1f27,0,.85),sleeve=mt(0x3b4a33,0,.9),brass=mt(0xd4a437,.85,.25),tipM=mt(0xb45309,.6,.35),steel=mt(0x9aa4b2,.9,.25),blk=mt(0x0a0c10,.3,.6),redSh=mt(0xb91c1c,0,.5),dk2=mt(0x1a1d24,.7,.4);
+      const glass=new THREE.MeshStandardMaterial({color:0x0b1220,transparent:true,opacity:.4,roughness:.2,depthWrite:false});
+      // จุดยึดของแต่ละปืน (พิกัดโมเดล): rg=มือขวา lg=มือซ้าย tr=ไก mw=ช่องแมก ej=ช่องคัดปลอก ch=คันรั้ง H=ระยะถอยลูกเลื่อน
+      const CT={
+        ar_aug:{c:'ar',rg:[0,-.09,-.08],lg:[0,-.075,-.28],tr:[0,-.055,-.12],mw:[0,-.04,.17],ej:[.05,.04,0],ch:[.05,.03,-.08],H:.07},
+        ar_ak:{c:'ar',rg:[0,-.085,.08],lg:[0,-.045,-.215],tr:[0,-.05,.022],mw:[0,-.08,-.054],ej:[.022,.01,-.035],ch:[.045,.015,-.036],H:.095},
+        m4a1:{c:'ar',rg:[0,-.09,.08],lg:[0,-.055,-.25],tr:[0,-.05,.04],mw:[0,-.08,.015],ej:[.04,.025,.02],ch:[.04,.025,-.04],H:.07},
+        smg_kriss:{c:'smg',rg:[0,-.08,.08],lg:[0,-.06,-.2],tr:[0,-.05,.03],mw:[0,-.06,-.14],ej:[.045,.03,-.04],ch:[.045,.03,-.06],H:.06},
+        smg_thm:{c:'smg',rg:[0,-.085,.09],lg:[0,-.075,-.185],tr:[0,-.048,.032],mw:[0,-.08,-.054],ej:[.024,.008,-.032],ch:[0,.032,-.005],H:.075},
+        lmg_mk46:{c:'lmg',rg:[0,-.09,.1],lg:[0,-.06,-.36],tr:[0,-.065,.07],mw:[-.04,-.04,-.08],ej:[.056,.03,0],ch:[.062,.045,0],H:.08,latch:[0,.09,-.08],tray:[-.03,.06,-.08]},
+        sr_l115:{c:'sr',rg:[0,-.075,.28],lg:[0,-.06,-.18],tr:[0,-.05,.22],mw:[0,-.06,-.03],ej:[.04,.05,.05],ch:[.075,.04,.05],H:0},
+        sg_spas:{c:'sg',rg:[0,-.09,.22],lg:[0,-.02,-.3],tr:[0,-.06,.17],mw:[0,-.08,.05],ej:[.045,.03,.05],ch:[0,-.02,-.3],H:0},
+        pi:{c:'pi',rg:[0,-.075,.04],lg:[-.02,-.115,.045],tr:[0,-.035,0],mw:[0,-.1,.04],ej:[.026,.06,0],ch:[.03,.05,.075],H:.08},
+        me:{c:'me',rg:[0,-.03,.06],lg:[0,-.03,.06],tr:[0,0,0],mw:[0,0,0],ej:[0,0,0],ch:[0,0,0],H:0}
+      };
+      const PO=[-.3,-.46,.1],AR_=[.2,-.4,.55],AL_=[-.22,-.4,.5];
+      let handsOn=true; // true = ใช้มือ/แขนกล่องของ GA (ไม่มีตัวละคร) / false = ให้แขนตัวละครยื่นมาจับแทน
+      const leftKeys=(t,E)=>{const mw=(dy,dz=0)=>O(t.mw,0,dy,dz);
+        if(t.c==='lmg')return [[0,...t.lg],[.08,...t.latch],[.14,...t.latch],[.22,...O(t.latch,.06,.08)],[.3,...mw(-.08)],[.42,...mw(-.38)],[.5,...PO],[.58,...PO],[.7,...mw(-.38)],[.76,...mw(-.08)],[.82,...t.tray],[.86,...t.tray],[.9,...t.latch],[.93,...t.ch],[.97,...O(t.ch,0,0,.1)],[1,...t.lg]];
+        return [[0,...t.lg],[.1,...mw(-.06)],[.14,...mw(-.09)],[.34,...mw(-.34,-.04)],[.46,...PO],[.54,...PO],[.64,...mw(-.42,-.02)],[.76,...mw(-.09)],[.8,...mw(-.11)],[.85,...mw(-.09)],...(E&&t.H?[[.88,...t.ch],[.93,...O(t.ch,0,0,.09)],[.97,...t.ch]]:[[.9,...t.lg]]),[1,...t.lg]];};
+      function rig(g,w0,w,wid,lite){
+        const t=CT[w.slot===2?'pi':w.slot>=3?'me':wid];
+        if(t){
+          g.userData.gripRight=t.rg.slice();
+          g.userData.gripLeft=t.lg.slice();g.userData.gripT=t;
+          g.userData.magWell=t.mw;
+        }
+        if(lite)return;const mag=g.userData.magGroup,bolt=g.userData.boltGroup;if(!t||!mag||!bolt)return;
+        const ga={t,mag,bolt,b0:bolt.position.clone(),w0,trig:0,adv:0,shots:0,last:-1,shown:-1,ej:0,rpm:w.rpm||600,man:(t.c==='sr'&&w.boltCycle>=.9)||t.c==='sg',cd:Math.max(.5,(w.boltCycle||1)*.8)};
+        const hand=r=>{const h=new THREE.Group();h.add(bm(.07,.05,.095,glove),bm(.068,.026,.05,glove,0,-.034,-.035),bm(.02,.024,.055,glove,r?-.043:.043,.008,-.03),bm(.082,.064,.05,sleeve,0,.004,.07));return h;};
+        ga.hR=hand(1);ga.hL=hand(0);ga.aR=bm(.085,.075,1,sleeve);ga.aL=bm(.085,.075,1,sleeve);
+        ga.ix=new THREE.Group();ga.ix.position.set(-.012,-.012,-.04);ga.ix.add(bm(.014,.014,.05,glove,0,0,-.02));ga.hR.add(ga.ix);g.add(ga.hR,ga.hL,ga.aR,ga.aL);
+        if(g.userData.deagleWeapon){
+          ga.deagleGLB=true;ga.lastAmmo=-1;ga.lastReloadProgress=-1;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(g.userData.glockWeapon){
+          ga.glockGLB=true;ga.lastAmmo=-1;ga.lastReloadProgress=-1;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(g.userData.uspWeapon){
+          ga.uspGLB=true;ga.lastAmmo=-1;ga.lastReloadProgress=-1;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(g.userData.thompsonWeapon){
+          ga.thmGLB=true;ga.lastAmmo=-1;ga.dustOpened=false;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(g.userData.augGLB){ga.augGLB=true;ga.lastReload=-1;ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];ga.LK=E=>leftKeys(t,!!E);M.set(g,ga);return;}
+        if(g.userData.spasGLB){ga.spasGLB=true;ga.lastAmmo=-1;ga.lastReload=-1;M.set(g,ga);return;}
+        if(g.userData.l115Weapon){ga.l115GLB=true;ga.lastAmmo=-1;ga.boltActionActive=false;ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];ga.LK=E=>leftKeys(t,!!E);M.set(g,ga);return;}
+        if(g.userData.vectorWeapon){ga.vectorGLB=true;ga.lastAmmo=-1;ga.lastReload=-1;ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];ga.LK=E=>leftKeys(t,!!E);M.set(g,ga);return;}
+        if(g.userData.mk48Weapon){
+          ga.mk48GLB=true;ga.lastAmmo=-1;
+          ga.MK=[[0,0,0],[.3,0,0],[.42,-.3,0],[.5,-.6,0],[.58,-.6,0],[.7,-.3,0],[.76,0,0],[.79,-.02,0],[.82,0,0],[1,0,0]];
+          ga.LK=()=>[[0,...t.lg],[.08,...t.latch],[.14,...t.latch],[.22,...O(t.latch,.06,.08)],[.3,...O(t.mw,0,-.08)],[.42,...O(t.mw,0,-.38)],[.5,...PO],[.58,...PO],[.7,...O(t.mw,0,-.38)],[.76,...O(t.mw,0,-.08)],[.82,...t.tray],[.86,...t.tray],[.9,...t.latch],[.93,...t.ch],[.97,...O(t.ch,0,0,.1)],[1,...t.lg]];
+          M.set(g,ga);return;
+        }
+        if(g.userData.ak47Weapon){
+          ga.ak47GLB=true;ga.lastAmmo=-1;ga.lastReload=-1;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(g.userData.m4a1Weapon){
+          ga.m4a1GLB=true;ga.lastAmmo=-1;ga.lastReload=-1;
+          ga.m4a1MagazineSeatOffsetY=-0.048;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(g.userData.integratedWeapon){
+          ga.integratedGLB=true;ga.lastAmmo=-1;ga.lastReload=-1;
+          ga.man=!!g.userData.integratedManualBolt;
+          ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];
+          ga.LK=E=>leftKeys(t,!!E);
+          M.set(g,ga);return;
+        }
+        if(t.c==='me'){ga.noL=1;ga.hL.visible=ga.aL.visible=false;M.set(g,ga);return;}
+        ga.trg=bm(.012,.034,.012,steel,...t.tr);g.add(ga.trg);const e=t.ej;
+        if(t.c==='pi'){ga.ham=new THREE.Group();ga.ham.position.set(0,.066,.09);ga.ham.add(bm(.008,.022,.014,steel,0,.008,.004));g.add(ga.ham);}
+        if(t.c==='ar'||t.c==='smg'||t.c==='lmg'){g.add(bm(.005,.028,.085,blk,e[0]-.001,e[1],e[2]));bolt.add(bm(.008,.022,.07,steel,e[0]-.004,e[1],e[2]));}
+        if(t.c==='sr'){bolt.clear();bolt.position.set(0,.04,.05);ga.b0.copy(bolt.position);const kn=new THREE.Mesh(new THREE.SphereGeometry(.015,10,8),dk2);kn.position.set(.085,0,0);bolt.add(cm(.012,.012,.2,10,steel,0,0,0,Math.PI/2),cm(.006,.006,.075,8,steel,.04,0,0,0,Math.PI/2),kn);}
+        const m0=mag.children[0];
+        if(t.c!=='lmg'&&m0&&m0.geometry.parameters){ // กระสุนมองเห็นในแมกกาซีน + สปริงดันขึ้น
+          const gp=m0.geometry.parameters,N=10,col=new THREE.Group(),pi=t.c==='pi',len=pi?.019:.03;m0.material=glass;col.position.copy(m0.position);ga.top=gp.height/2-.014;ga.step=(gp.height-.03)/(N-1);ga.N=N;ga.rd=[];
+          for(let i=0;i<N;i++){const r=new THREE.Group();r.add(cm(.0072,.0072,len,8,brass,0,0,0,Math.PI/2),cm(.0055,.0072,.014,8,tipM,0,0,-len/2-.006,Math.PI/2));r.position.set((i%2?1:-1)*Math.min(.007,gp.width*.18),ga.top-i*ga.step,0);col.add(r);ga.rd.push(r);}
+          ga.fol=bm(gp.width*.8,.006,gp.depth*.8,steel);col.add(ga.fol);mag.add(col);
+        }
+        if(t.c==='lmg'){ // สายกระสุน 8 ข้อต่อวนลูป + ฝาครอบถาดป้อน
+          ga.belt=new THREE.Group();ga.bl=[];for(let i=0;i<8;i++){const r=new THREE.Group();r.add(cm(.0072,.0072,.046,8,brass,0,0,0,0,Math.PI/2),cm(.0055,.0072,.016,8,tipM,.03,0,0,0,-Math.PI/2),bm(.05,.006,.014,steel,0,-.007,0));ga.belt.add(r);ga.bl.push(r);}g.add(ga.belt);
+          ga.cov=new THREE.Group();ga.cov.position.set(.052,.08,-.08);ga.cov.add(bm(.1,.012,.17,dk2,-.05,0,0));g.add(ga.cov);
+        }
+        if(t.c==='sg'){ga.sh=new THREE.Group();ga.sh.add(cm(.011,.011,.034,10,redSh,0,0,0,Math.PI/2),cm(.0115,.0115,.012,10,brass,0,0,.022,Math.PI/2));ga.sh.visible=false;g.add(ga.sh);}
+        const mw=(dy,dz=0)=>O(t.mw,0,dy,dz);
+        ga.MK=[[0,0,0],[.14,0,0],[.34,-.25,-.04],[.46,-.52,-.1],[.54,-.52,-.1],[.64,-.34,-.02],[.76,0,0],[.8,-.018,0],[.85,0,0],[1,0,0]];
+        ga.LK=E=>[[0,...t.lg],[.1,...mw(-.06)],[.14,...mw(-.09)],[.34,...mw(-.34,-.04)],[.46,...PO],[.54,...PO],[.64,...mw(-.42,-.02)],[.76,...mw(-.09)],[.8,...mw(-.11)],[.85,...mw(-.09)],...(E&&t.H?[[.88,...t.ch],[.93,...O(t.ch,0,0,.09)],[.97,...t.ch]]:[[.9,...t.lg]]),[1,...t.lg]];
+        if(t.c==='lmg'){ga.MK=[[0,0,0],[.3,0,0],[.42,-.3,0],[.5,-.6,0],[.58,-.6,0],[.7,-.3,0],[.76,0,0],[.79,-.02,0],[.82,0,0],[1,0,0]];
+          ga.LK=()=>[[0,...t.lg],[.08,...t.latch],[.14,...t.latch],[.22,...O(t.latch,.06,.08)],[.3,...mw(-.08)],[.42,...mw(-.38)],[.5,...PO],[.58,...PO],[.7,...mw(-.38)],[.76,...mw(-.08)],[.82,...t.tray],[.86,...t.tray],[.9,...t.latch],[.93,...t.ch],[.97,...O(t.ch,0,0,.1)],[1,...t.lg]];}
+        M.set(g,ga);
+      }
+      const _d=V(0,0,0),_a=V(0,0,0),Z=V(0,0,1);
+      function limb(m,h,a){_a.set(h[0],h[1]+.01,h[2]+.06);_d.set(a[0],a[1],a[2]).sub(_a);const l=_d.length();m.position.copy(_a).addScaledVector(_d,.5);m.scale.z=l;m.quaternion.setFromUnitVectors(Z,_d.normalize());}
+      function place(ga,R,L){ga.hR.position.set(R[0],R[1],R[2]);ga.hL.position.set(L[0],L[1],L[2]);ga.hR.visible=ga.aR.visible=handsOn;ga.hL.visible=ga.aL.visible=handsOn&&!ga.noL;limb(ga.aR,R,ga.anR||AR_);if(!ga.noL)limb(ga.aL,L,AL_);}
+      const magazinePoseOffset=V(0,0,0),magazineRootRotation=new THREE.Quaternion(),magazineParentRotation=new THREE.Quaternion();
+      function setMagazineReloadPose(root,magazine,pose,seatOffsetY=0){
+        const parent=magazine.parent;
+        if(!parent)return;
+        root.updateWorldMatrix(true,false);parent.updateWorldMatrix(true,false);
+        root.getWorldQuaternion(magazineRootRotation);
+        parent.getWorldQuaternion(magazineParentRotation).invert();
+        magazinePoseOffset.set(0,pose[0],pose[1]).applyQuaternion(magazineRootRotation).applyQuaternion(magazineParentRotation);
+        magazinePoseOffset.y+=seatOffsetY;
+        magazine.position.copy(magazinePoseOffset);
+      }
+      function updateWeaponAnimations(root,dt){
+        if(!root)return;
+        const advance=node=>{
+          const mixers=[node.userData?.weaponMixer,node.userData?.weaponMagazineMixer].filter(Boolean);
+          if(mixers.length){for(const mixer of mixers)mixer.update(dt);return;}
+          for(const child of node.children||[])advance(child);
+        };
+        const holder=root.userData?.weaponHolder;
+        if(holder)for(const model of holder.children)advance(model);
+        else advance(root);
+      }
+      function playIntegratedActions(model,names,duration=0){
+        const actions=model?.userData?.integratedActions;
+        if(!actions)return;
+        for(const name of names||[]){
+          const action=actions[name];
+          if(!action)continue;
+          action.reset();
+          action.setLoop(THREE.LoopOnce,1);
+          action.clampWhenFinished=false;
+          if(duration>0)action.timeScale=action.getClip().duration/duration;
+          action.play();
+        }
+      }
+      function triggerWeaponAnimation(root,gi=0){
+        if(!root)return false;
+        const holder=root.userData?.weaponHolder;
+        const model=holder?(holder.children[gi]||holder.children[0]):(root.userData?.augGLB||root.userData?.spasGLB||root.userData?.l115Weapon||root.userData?.mk48Weapon||root.userData?.ak47Weapon||root.userData?.m4a1Weapon||root.userData?.thompsonWeapon||root.userData?.deagleWeapon||root.userData?.glockWeapon||root.userData?.uspWeapon||root.userData?.integratedWeapon)?root:(root.children[gi]||root.children[0]||root);
+        if(model.userData?.integratedWeapon){
+          const rpm=Math.max(1,Number(model.userData.integratedRpm)||600);
+          playIntegratedActions(model,model.userData.integratedFireAnimations,60/rpm);
+          return true;
+        }
+        if(model.userData?.spasActions){
+          const state=model.userData.spasState;
+          const ammo=Math.max(0,(Number.isFinite(model.userData.spasAmmo)?model.userData.spasAmmo:state.capacity)-1);
+          model.userData.spasAmmo=ammo;
+          updateSpasMagazine(model,ammo,state.capacity);
+          playSpasActions(model,SPAS_FIRE_ACTIONS);
+          return true;
+        }
+        if(model.userData?.thmActions){
+          playThompsonActions(model,60/Math.max(1,Number(model.userData.thmRpm)||680));
+          return true;
+        }
+        if(model.userData?.deagleActions){
+          playDeagleActions(model,DEAGLE_FIRE_ACTIONS,0.12);
+          return true;
+        }
+        if(model.userData?.glockActions){
+          playGlockActions(model,GLOCK_FIRE_ACTIONS,60/Math.max(1,Number(model.userData.glockRpm)||600));
+          return true;
+        }
+        if(model.userData?.uspActions){
+          playUspActions(model,USP_FIRE_ACTIONS,60/Math.max(1,Number(model.userData.uspRpm)||600));
+          return true;
+        }
+        if(model.userData?.l115Actions){
+          playL115Actions(model, ['Anim_FiringPinAction.001', 'Anim_TriggerAction.001'], 0.12);
+          return true;
+        }
+        if(model.userData?.mk48Actions){
+          const cycle=60/Math.max(1,Number(model.userData.mk48FireRate)||560);
+          playMk48Actions(model,cycle);
+          playMk48MagazineActions(model,cycle);
+          return true;
+        }
+        if(model.userData?.ak47Actions){
+          playAk47Actions(model,60/Math.max(1,Number(model.userData.ak47Rpm)||600));
+          return true;
+        }
+        if(model.userData?.m4a1Actions){
+          playM4A1Actions(model,60/Math.max(1,Number(model.userData.m4a1Rpm)||750));
+          return true;
+        }
+        return triggerAugFire(model);
+      }
+      function eject(w0,gi){
+        const{viewmodelMesh:vm,player,playerAvatar,muzzleGun,spawnCasing}=getGameplay();if(!vm)return;
+        if(player.cameraView==='third'&&playerAvatar){
+          const worldGun=muzzleGun(gi);
+          if(worldGun){
+            worldGun.updateWorldMatrix(true,false);
+            const port=(worldGun.userData.augCore||worldGun.userData.spasCore||worldGun.userData.l115Core||worldGun.userData.vectorCore||worldGun.userData.mk48Core||worldGun.userData.ak47Core||worldGun.userData.m4a1Core||worldGun.userData.thmCore||worldGun.userData.deagleCore||worldGun.userData.glockCore||worldGun.userData.uspCore)?.getObjectByName('Socket_EjectPort');
+            const origin=port?port.getWorldPosition(V(0,0,0)):worldGun.localToWorld((worldGun.userData.muzzle||V(0,0,-.3)).clone().add(V(.08,.02,0)));
+            spawnCasing(w0,origin,player.yaw,worldGun.userData.l115CasingTemplate||worldGun.userData.vectorCasingTemplate||worldGun.userData.spasCasingTemplate||worldGun.userData.mk48CasingTemplate||worldGun.userData.ak47CasingTemplate||worldGun.userData.m4a1CasingTemplate||worldGun.userData.thmCasingTemplate);return;
+          }
+        }
+        const D=M2.get(vm);let g=vm;
+        if(D){D.n++;g=(gi===0||gi===1)?(gi?D.b:D.a):(D.n%2?D.a:D.b);D.t.set(g,performance.now());const f=g.userData.flashMesh;if(f){f.visible=true;f.rotation.z=Math.random()*3;setTimeout(()=>{f.visible=false;},45);}}
+        const ga=M.get(g),port=(g.userData.augCore||g.userData.spasCore||g.userData.l115Core||g.userData.vectorCore||g.userData.mk48Core||g.userData.ak47Core||g.userData.m4a1Core||g.userData.thmCore||g.userData.deagleCore||g.userData.glockCore||g.userData.uspCore)?.getObjectByName('Socket_EjectPort');
+        if(port){g.updateWorldMatrix(true,false);spawnCasing(w0,port.getWorldPosition(V(0,0,0)),player.yaw,g.userData.l115CasingTemplate||g.userData.vectorCasingTemplate||g.userData.spasCasingTemplate||g.userData.mk48CasingTemplate||g.userData.ak47CasingTemplate||g.userData.m4a1CasingTemplate||g.userData.thmCasingTemplate);return;}
+        const ej=ga?ga.t.ej:[.14,.06,-.12];spawnCasing(w0,g.localToWorld(V(ej[0],ej[1],ej[2])),player.yaw,g.userData.l115CasingTemplate||g.userData.vectorCasingTemplate||g.userData.spasCasingTemplate||g.userData.mk48CasingTemplate||g.userData.ak47CasingTemplate||g.userData.m4a1CasingTemplate||g.userData.thmCasingTemplate);
+      }
+      function dual(g,side){const ga=M.get(g);if(!ga)return;ga.dual=1;ga.noL=1;ga.rpm/=2;ga.hL.visible=ga.aL.visible=false;ga.anR=side?[-.2,-.4,.55]:[.2,-.4,.55];}
+      function setDual(g,a,b){M2.set(g,{a,b,n:0,t:new Map()});}
+      // อัปเดตอนิเมชันปืนมุมมองบุคคลที่ 1 — คืน true ถ้าปืนนี้มีระบบอนิเมชัน
+      function update(vm,c){
+        const D=M2.get(vm);if(D){const P=c.pair||{};[D.a,D.b].forEach((g,i)=>update(g,{...c,ammo:P.ammo?P.ammo[i]:Math.ceil(c.ammo/2),max:P.max||Math.max(1,Math.ceil(c.max/2)),fa:(c.now-(D.t.get(g)||0))/1000,rl:P.rl?P.rl[i]:c.rl,rlE:P.rlE?P.rlE[i]:c.rlE,dur:P.dur?P.dur[i]:c.dur}));return true;}
+        const ga=M.get(vm);if(!ga)return false;const t=ga.t,p=c.rl,fa=c.fa,dt=c.dt,wall=THREE.MathUtils.clamp(Number(c.wall)||0,0,1),usingL115Model=ga.l115GLB&&!!vm.userData.l115Core;let Lp=t.lg.slice(),Rp=t.rg.slice(),dz=0,hu=0,mo=[0,0],mv=true,cv=0,sh=null,ammo=c.ammo,fo=0;if(p>=0)fo=env(p);
+        if(ga.thmGLB){
+          const core=vm.userData.thmCore;
+          const bcg=core?.getObjectByName('Anim_BoltCarrier');
+          const spring=core?.getObjectByName('Anim_RecoilSpring');
+          const dustDoor=core?.getObjectByName('Anim_EjectionPortCover');
+          const trigger=core?.getObjectByName('Anim_Trigger');
+          const hammer=core?.getObjectByName('Anim_Hammer');
+          const firingPin=core?.getObjectByName('Anim_FiringPin');
+          const feedRound=vm.userData.thmFeedRound;
+          updateThompsonMagazine(vm,ammo);
+          ga.trig+=((fa<0.08?1:0)-ga.trig)*cl(dt*40);
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo&&p<0){
+            ga.dustOpened=true;
+            eject(ga.w0);
+          }
+          ga.lastAmmo=ammo;
+          vm.userData.lastAmmo=ammo;
+
+          let boltOffset=ammo>0?-0.075:0.0,hammerRot=0,pinPush=0,feedProgress=-1;
+          if(p>=0){
+            Lp=K(p,ga.LK(c.rlE));
+            mo=K(p,ga.MK);
+            mv=!(p>0.36&&p<0.50);
+            if(c.rlE&&p>=0.85){
+              const q=(p-0.85)/0.15;
+              boltOffset=-0.075*smoothstep(cl(q*1.4));
+              ga.dustOpened=true;
+            }
+          }else{
+            const cycle=cl(0.85*60/ga.rpm,0.04,0.10);
+            if(fa<cycle){
+              const q=fa/cycle;
+              hammerRot=q<0.25?36*Math.sin((q/0.25)*Math.PI):0;
+              if(q<0.30){
+                boltOffset=THREE.MathUtils.lerp(-0.075,0.0,q/0.30);
+                feedProgress=q/0.30;
+              }else if(q<0.72){
+                boltOffset=THREE.MathUtils.lerp(0.0,-0.082,(q-0.30)/0.42);
+                pinPush=q<0.38?0.008:0;
+              }else{
+                boltOffset=THREE.MathUtils.lerp(-0.082,ammo>0?-0.075:0.0,(q-0.72)/0.28);
+              }
+            }
+          }
+
+          if(bcg?.userData._restPos)bcg.position.x=bcg.userData._restPos.x+boltOffset;
+          if(spring?.userData._restScale)spring.scale.x=spring.userData._restScale.x*THREE.MathUtils.clamp((0.105+boltOffset)/0.105,0.22,1);
+          if(trigger?.userData._restRot)trigger.rotation.z=trigger.userData._restRot.z-THREE.MathUtils.degToRad(14*ga.trig);
+          if(hammer?.userData._restRot)hammer.rotation.z=hammer.userData._restRot.z-THREE.MathUtils.degToRad(hammerRot);
+          if(firingPin?.userData._restPos)firingPin.position.x=firingPin.userData._restPos.x+pinPush;
+          if(dustDoor?.userData._restRot){
+            const target=dustDoor.userData._restRot.x+(ga.dustOpened?THREE.MathUtils.degToRad(105):0);
+            dustDoor.rotation.x=THREE.MathUtils.lerp(dustDoor.rotation.x,target,cl(dt*24));
+          }
+          if(feedRound){
+            feedRound.visible=feedProgress>=0&&feedProgress<0.95&&ammo>0;
+            if(feedRound.visible){
+              feedRound.position.set(THREE.MathUtils.lerp(-0.041,0,feedProgress),THREE.MathUtils.lerp(-0.038,0,feedProgress),0);
+            }
+          }
+          const inspecting=updateMagazineInspection(vm,ga,!!c.inspectMag,dt,vm.userData.thmMagazineState);
+          if(inspecting){ga.mag.visible=true;Lp=L3(t.lg,[-0.22,0.10,-0.08],ga.magInspectionProgress);}
+          else{ga.mag.position.set(0,mo[0],mo[1]);ga.mag.visible=mv;}
+          Rp=L3(Rp,[Rp[0],Rp[1]+0.035*wall,Rp[2]+0.06*wall],wall);
+          Lp=L3(Lp,[Lp[0]-0.08*wall,Lp[1]+0.10*wall,Lp[2]+0.10*wall],wall);
+          ga.ix.rotation.x=-ga.trig*0.55;
+          place(ga,Rp,Lp);
+          return true;
+        }
+        if(ga.deagleGLB){
+          const magazine=vm.userData.deagleMagazine;
+          if(p>=0)Lp=K(p,ga.LK(c.rlE));
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo){
+            playDeagleActions(vm,DEAGLE_FIRE_ACTIONS,0.12);
+            if(p<0)eject(ga.w0);
+          }
+          if(p>=0&&ga.lastReloadProgress<0)playDeagleActions(vm,['Anim_MagRelease'],0.2);
+          if(c.rlE&&p>=0.88&&ga.lastReloadProgress<0.88){
+            playDeagleActions(vm,['Anim_Slide','Anim_SlideStop','Anim_BoltHead'],0.25);
+          }
+          if(magazine){
+            magazine.visible=!(p>0.24&&p<0.54);
+            const base=magazine.userData.deagleBasePosition;
+            if(base){
+              magazine.position.copy(base);
+              if(p>=0.24&&p<0.54)magazine.position.y-=0.055;
+            }
+          }
+          ga.lastAmmo=ammo;
+          ga.lastReloadProgress=p;
+          ga.trig+=((fa<0.09?1:0)-ga.trig)*cl(dt*40);
+          ga.ix.rotation.x=-ga.trig*0.55;
+          place(ga,Rp,Lp);
+          updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.glockGLB){
+          const magazine=vm.userData.glockMagazine;
+          if(p>=0)Lp=K(p,ga.LK(c.rlE));
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo){
+            playGlockActions(vm,GLOCK_FIRE_ACTIONS,60/Math.max(1,Number(vm.userData.glockRpm)||600));
+            if(p<0)eject(ga.w0);
+          }
+          if(p>=0&&ga.lastReloadProgress<0)playGlockActions(vm,['Anim_MagRelease'],0.2);
+          if(c.rlE&&p>=0.88&&ga.lastReloadProgress<0.88){
+            playGlockActions(vm,['Anim_Slide','Anim_SlideStop'],0.25);
+          }
+          updateGlockMagazine(vm,ammo,vm.userData.glockMagazineCapacity);
+          if(magazine){
+            magazine.visible=!(p>0.24&&p<0.54);
+            const base=magazine.userData.glockBasePosition;
+            if(base){
+              magazine.position.copy(base);
+              if(p>=0.24&&p<0.54)magazine.position.y-=0.055;
+            }
+          }
+          ga.lastAmmo=ammo;
+          ga.lastReloadProgress=p;
+          ga.trig+=((fa<0.09?1:0)-ga.trig)*cl(dt*40);
+          ga.ix.rotation.x=-ga.trig*0.55;
+          place(ga,Rp,Lp);
+          updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.uspGLB){
+          const magazine=vm.userData.uspMagazine;
+          if(p>=0)Lp=K(p,ga.LK(c.rlE));
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo){
+            playUspActions(vm,USP_FIRE_ACTIONS,60/Math.max(1,Number(vm.userData.uspRpm)||300));
+            if(p<0)eject(ga.w0);
+          }
+          if(p>=0&&ga.lastReloadProgress<0)playUspActions(vm,['Anim_MagRelease'],0.2);
+          if(c.rlE&&p>=0.88&&ga.lastReloadProgress<0.88){
+            playUspActions(vm,['Anim_Slide','Anim_SlideStop','Anim_Hammer'],0.25);
+          }
+          updateUspMagazine(vm,ammo,vm.userData.uspMagazineCapacity);
+          if(magazine){
+            magazine.visible=!(p>0.24&&p<0.54);
+            const base=magazine.userData.uspBasePosition;
+            if(base){
+              magazine.position.copy(base);
+              if(p>=0.24&&p<0.54)magazine.position.y-=0.055;
+            }
+          }
+          ga.lastAmmo=ammo;
+          ga.lastReloadProgress=p;
+          ga.trig+=((fa<0.09?1:0)-ga.trig)*cl(dt*40);
+          ga.ix.rotation.x=-ga.trig*0.55;
+          place(ga,Rp,Lp);
+          updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.spasGLB){
+          const state=vm.userData.spasState;
+          updateSpasMagazine(vm,ammo,c.max);
+          const pulledCount=Math.max(0,Math.min(state.capacity,Number(c.inspectShellCount)||0));
+          ga.spasPulledShells=ga.spasPulledShells||[];
+          if(ga.spasInspectionShell)ga.spasInspectionShell.visible=pulledCount===0;
+          while(ga.spasPulledShells.length<pulledCount){
+            const template=state.shellSlots?.[ga.spasPulledShells.length]?.children?.[0];
+            if(!template)break;
+            const shell=template.clone(true);
+            shell.position.set(-0.02,0.12,-0.02);
+            shell.rotation.set(-0.25,-0.85,0.55);
+            shell.scale.setScalar(1.55);
+            vm.add(shell);
+            ga.spasPulledShells.push({ shell, progress: 0 });
+          }
+          ga.spasPulledShells.forEach((entry,index)=>{
+            const target=new THREE.Vector3(-0.20-(index*0.045),0.12,-0.08);
+            const source=new THREE.Vector3(-0.02,0.12,-0.02);
+            if(c.inspectMag){
+              entry.progress=THREE.MathUtils.damp(entry.progress||0,1,10,dt);
+              const eased=entry.progress*entry.progress*(3-2*entry.progress);
+              const mid=new THREE.Vector3(-0.12,0.22,-0.04);
+              if(eased<0.48){
+                const segment=eased/0.48;
+                entry.shell.position.lerpVectors(source,mid,segment*segment*(3-2*segment));
+              }else{
+                const segment=(eased-0.48)/0.52;
+                entry.shell.position.lerpVectors(mid,target,segment*segment*(3-2*segment));
+              }
+              entry.shell.rotation.z=0.55*Math.sin(eased*Math.PI);
+              Lp=L3(t.lg,[-0.22,0.10,-0.08],eased);
+            }else{
+              entry.progress=THREE.MathUtils.damp(entry.progress||1,0,12,dt);
+              const eased=entry.progress*entry.progress*(3-2*entry.progress);
+              entry.shell.position.lerpVectors(source,target,1-eased);
+              Lp=L3(t.lg,[-0.22,0.10,-0.08],1-eased);
+              entry.shell.visible=entry.progress>0.035;
+              if(entry.progress<0.035)vm.remove(entry.shell);
+            }
+          });
+          if(!c.inspectMag)ga.spasPulledShells=ga.spasPulledShells.filter(entry=>entry.shell.parent===vm);
+          if(state?.capacity>=20){
+            const inspectingDrum=updateMagazineInspection(vm,ga,!!c.inspectMag,dt);
+            if(inspectingDrum)ga.mag.visible=true;
+            if(inspectingDrum)Lp=L3(t.lg,[-0.22,0.10,-0.08],ga.magInspectionProgress);
+          }
+            else if(c.inspectMag){
+              Lp=L3(t.lg,[-0.22,0.10,-0.08],1);
+              if(!ga.spasInspectionShell){
+                const shellTemplate=state.shellSlots?.[0]?.children?.[0];
+                if(shellTemplate){
+                  const shell=shellTemplate.clone(true);
+                  shell.position.set(-0.02,0.12,-0.02);
+                  shell.rotation.set(-0.25,-0.85,0.55);
+                  shell.scale.setScalar(2.0);
+                  vm.add(shell);ga.spasInspectionShell=shell;ga.spasInspectionProgress=0;
+                }
+              }
+              ga.spasInspectionProgress=THREE.MathUtils.damp(ga.spasInspectionProgress||0,1,9,dt);
+              const q=ga.spasInspectionProgress*ga.spasInspectionProgress*(3-2*ga.spasInspectionProgress);
+              if(ga.spasInspectionShell)ga.spasInspectionShell.position.lerpVectors(new THREE.Vector3(-0.02,0.12,-0.02),new THREE.Vector3(-0.20,0.10,-0.08),q);
+            }else if(ga.spasInspectionShell){
+              ga.spasInspectionProgress=THREE.MathUtils.damp(ga.spasInspectionProgress||0,0,9,dt);
+              const q=ga.spasInspectionProgress*ga.spasInspectionProgress*(3-2*ga.spasInspectionProgress);
+              ga.spasInspectionShell.position.lerpVectors(new THREE.Vector3(-0.02,0.12,-0.02),new THREE.Vector3(-0.20,0.10,-0.08),q);
+              if(ga.spasInspectionProgress<0.005){vm.remove(ga.spasInspectionShell);ga.spasInspectionShell=null;}
+            }
+          if(c.inspectMag&&state?.shellSlots){
+            const visibleShellCount=Math.max(0,ammo-pulledCount);
+            state.shellSlots.forEach((slot,index)=>{slot.visible=index<visibleShellCount;});
+            vm.userData.spasChamberInspect=true;
+          }else vm.userData.spasChamberInspect=false;
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo)playSpasActions(vm,SPAS_FIRE_ACTIONS);
+          if(ga.lastAmmo>=0&&ammo>ga.lastAmmo&&p>=0&&state.capacity<20)playSpasActions(vm,['Anim_ShellLifterAction']);
+          if(p>=.88&&ga.lastReload<.88)playSpasActions(vm,['Anim_BoltAction','Anim_PumpForendAction']);
+          ga.lastReload=p;
+          if(state.capacity>=20)ga.mag.position.y=p>=0?-Math.sin(p*Math.PI)*.25:0;
+          if(p>=0&&state.capacity<20){
+            const elapsed=p*c.dur,n=c.rlN||1,pm=c.rlMs||500,feed=O(t.mw,0,0,0);
+            if(elapsed<n*pm){
+              const i=Math.floor(elapsed/pm),u=(elapsed-i*pm)/pm;
+              let hand=K(u,[[0,...O(feed,0,-.07)],[.28,...PO],[.38,...PO],[.7,...O(feed,0,-.09)],[.82,...feed],[1,...O(feed,0,-.07)]]);
+              if(i===0)hand=L3(t.lg,hand,sm(cl(u/.25)));
+              Lp=hand;
+            }else{
+              const q=(elapsed-n*pm)/450;
+              Lp=L3(O(feed,0,-.07),O(t.lg,0,0,K(q,[[0,0],[.4,.13],[.6,.13],[1,0]])[0]),sm(cl(q/.2)));
+            }
+          }else if(p<0&&fa>=.1&&fa<.6){
+            const q=(fa-.1)/.5;
+            if(!c.scoped)fo=Math.max(fo,env(q));
+            const dzPump=K(q,[[0,0],[.45,.13],[.55,.13],[1,0]])[0];
+            Lp=O(t.lg,0,0,dzPump);
+            if(q>.46&&!ga.ej){ga.ej=1;eject(ga.w0);}
+          }
+          if(fa<.1)ga.ej=0;
+          ga.lastAmmo=ammo;
+          vm.userData.spasAmmo=ammo;
+          ga.trig+=((fa<.09?1:0)-ga.trig)*cl(dt*40);
+          ga.ix.rotation.x=-ga.trig*.55;
+          place(ga,Rp,Lp);
+          updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.augGLB){
+          vm.userData.lastAmmo=ammo;
+          updateAugMagazine(vm,ammo,c.max);
+          ga.trig+=((fa<.09?1:0)-ga.trig)*cl(dt*40);
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo)triggerAugFire(vm);
+          if(p>=.88&&ga.lastReload<.88)triggerAugChargingHandle(vm);
+          ga.lastReload=p;
+          ga.lastAmmo=ammo;
+          if(p>=0){Lp=K(p,ga.LK(c.rlE));mo=K(p,ga.MK);mv=!(p>.36&&p<.5);}
+          const inspectingMagazine=updateMagazineInspection(vm,ga,!!c.inspectMag,dt);
+          if(inspectingMagazine){ga.mag.visible=true;Lp=L3(t.lg,[-0.22,0.10,-0.08],ga.magInspectionProgress);}
+          else{ga.mag.position.set(0,mo[0],mo[1]);ga.mag.visible=mv;}
+          ga.ix.rotation.x=-ga.trig*.55;place(ga,Rp,Lp);updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.vectorGLB){
+          vm.userData.lastAmmo=ammo;
+          updateVectorMagazine(vm,ammo);
+          ga.trig+=((fa<.09?1:0)-ga.trig)*cl(dt*40);
+          const vectorFireCycle=cl(.8*60/ga.rpm,.035,.12);
+          dz=(fa<vectorFireCycle)?Math.sin(Math.PI*fa/vectorFireCycle)*0.022:0;
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo){
+            playVectorActions(vm, ['Anim_BoltAction.001', 'Anim_FiringPinAction.002', 'Anim_HammerAction.001', 'Anim_SuperV_LinkAction', 'Anim_SuperV_SpringAction', 'Anim_SuperV_WeightAction', 'Anim_TriggerAction.002'], 0.05);
+          }
+          ga.lastAmmo=ammo;
+          if(p>=0){Lp=K(p,ga.LK(c.rlE));mo=K(p,ga.MK);mv=!(p>.36&&p<.5);}
+          Rp=L3(Rp,[Rp[0],Rp[1]+0.035*wall,Rp[2]+0.06*wall],wall);
+          Lp=L3(Lp,[Lp[0]-0.08*wall,Lp[1]+0.10*wall,Lp[2]+0.10*wall],wall);
+          Rp[1]+=dz*0.45;
+          const inspectingMagazine=updateMagazineInspection(vm,ga,!!c.inspectMag,dt,vm.userData.vectorMagazineState);
+          if(inspectingMagazine){ga.mag.visible=true;Lp=L3(t.lg,[-0.22,0.10,-0.08],ga.magInspectionProgress);}
+          else{ga.mag.position.set(0,mo[0],mo[1]);ga.mag.visible=mv;}
+          ga.ix.rotation.x=-ga.trig*.55;
+          place(ga,Rp,Lp);
+          updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.ak47GLB){
+          const core=vm.userData.ak47Core,magCatch=core?.getObjectByName('Anim_MagCatch');
+          const chamberRound=vm.userData.ak47ChamberRound,chamberProjectile=vm.userData.ak47ChamberProj,feedRound=vm.userData.ak47FeedRound;
+          vm.userData.lastAmmo=ammo;
+          updateAk47Magazine(vm,ammo);
+          ga.trig+=((fa<.09?1:0)-ga.trig)*cl(dt*40);
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo&&p<0)playAk47Actions(vm,cl(.85*60/ga.rpm,.045,.12));
+          if(p>=.86&&p<=.99&&c.rlE&&ga.lastReload<.86)playAk47Actions(vm,.13);
+          ga.lastReload=p;
+          ga.lastAmmo=ammo;
+          let feedProgress=-1;
+          if(p>=0){
+            Lp=K(p,ga.LK(c.rlE));mo=K(p,ga.MK);mv=!(p>.36&&p<.50);
+            if(magCatch?.userData._restPos){
+              magCatch.position.x=magCatch.userData._restPos.x-(p<.25?Math.sin((p/.25)*Math.PI)*.005:0);
+            }
+            if(c.rlE&&p>=.86&&p<=.99){
+              const q=(p-.86)/.13;
+              if(q>.45)feedProgress=(q-.45)/.55;
+            }
+          }else{
+            const cycle=cl(.85*60/ga.rpm,.045,.12);
+            if(fa<cycle){
+              const q=fa/cycle;
+              if(q>.48&&ammo>0)feedProgress=(q-.48)/.52;
+            }
+          }
+          const inspecting=updateMagazineInspection(vm,ga,!!c.inspectMag,dt,vm.userData.ak47MagazineState);
+          if(inspecting){ga.mag.visible=true;Lp=L3(t.lg,[-.22,.10,-.08],ga.magInspectionProgress);}
+          else{setMagazineReloadPose(vm,ga.mag,mo);ga.mag.visible=mv;}
+          if(chamberRound)chamberRound.visible=ammo>0||(p>=0&&!c.rlE);
+          if(chamberProjectile)chamberProjectile.visible=!(p<0&&fa<.045);
+          if(feedRound){
+            feedRound.visible=feedProgress>=0&&ammo>0;
+            if(feedRound.visible){
+              feedRound.position.set(THREE.MathUtils.lerp(-.036,0,feedProgress),THREE.MathUtils.lerp(-.048,0,feedProgress),0);
+              feedRound.rotation.z=THREE.MathUtils.degToRad(THREE.MathUtils.lerp(8,0,feedProgress));
+            }
+          }
+          ga.ix.rotation.x=-ga.trig*.55;
+          place(ga,Rp,Lp);
+          updateWeaponAnimations(vm,dt);
+          return true;
+        }
+        if(ga.m4a1GLB){
+          vm.userData.lastAmmo=ammo;
+          updateM4A1Magazine(vm,ammo);
+          ga.trig+=((fa<.09?1:0)-ga.trig)*cl(dt*40);
+          const cycle=cl(.85*60/ga.rpm,.045,.12);
+          if(ga.lastAmmo>=0&&ammo<ga.lastAmmo&&p<0){
+            const actions=ammo===0?[...M4A1_FIRE_ACTIONS,'Anim_BoltCatch']:M4A1_FIRE_ACTIONS;
+            playM4A1Actions(vm,cycle,actions);
+          }
+          if(c.rlE&&p>=.9&&ga.lastReload<.9){
+            playM4A1Actions(vm,.14,['Anim_BoltCarrier','Anim_BoltHead_Lock','Anim_BoltCatch']);
+          }
+          ga.lastReload=p;
+          ga.lastAmmo=ammo;
+          let feedProgress=-1;
+          if(p>=0){
+            Lp=K(p,ga.LK(c.rlE));
+            mo=K(p,ga.MK);
+            mv=!(p>.36&&p<.50);
+            if(c.rlE&&p>=.86&&p<=.99){
+              const progress=(p-.86)/.13;
+              if(progress>.45)feedProgress=(progress-.45)/.55;
+            }
+          }else if(fa<cycle){
+            const progress=fa/cycle;
+            if(progress>.48&&ammo>0)feedProgress=(progress-.48)/.52;
+          }
+          const inspecting=updateMagazineInspection(vm,ga,!!c.inspectMag,dt,vm.userData.m4a1MagazineState);
+          if(inspecting){ga.mag.visible=true;Lp=L3(t.lg,[-.22,.10,-.08],ga.magInspectionProgress);}
+          else{setMagazineReloadPose(vm,ga.mag,mo,ga.m4a1MagazineSeatOffsetY);ga.mag.visible=mv;}
+          const feedRound=vm.userData.m4a1FeedRound;
+          if(feedRound){
+            feedRound.visible=feedProgress>=0&&ammo>0;
+            if(feedRound.visible){
+              feedRound.position.set(THREE.MathUtils.lerp(-.036,0,feedProgress),THREE.MathUtils.lerp(-.048,0,feedProgress),0);
+              feedRound.rotation.z=THREE.MathUtils.degToRad(THREE.MathUtils.lerp(8,0,feedProgress));
+            }
+          }
+          ga.ix.rotation.x=-ga.trig*.55;
+          updateWeaponAnimations(vm,dt);
+          place(ga,Rp,Lp);
+          return true;
+        }
+        if(t.c==='me'){place(ga,Rp,Lp);return true;}
+        ga.trig+=((fa<.09?1:0)-ga.trig)*cl(dt*40);
+        const cyc=cl(.8*60/ga.rpm,.035,.12),fk=fa<cyc?Math.sin(Math.PI*fa/cyc):0,lm=t.c==='lmg';
+        if(ga.integratedGLB){
+          if(p>=0&&ga.lastReload<0)playIntegratedActions(vm,vm.userData.integratedReloadAnimations);
+          ga.lastReload=p;
+          if(ga.lastAmmo<0)ga.lastAmmo=ammo;
+          vm.userData.lastAmmo=ammo;
+          updateIntegratedMagazine(vm,ammo);
+        }
+        if(ga.mk48GLB&&ga.lastAmmo>=0&&ammo<ga.lastAmmo){
+          const cycle=60/Math.max(1,ga.rpm);
+          playMk48Actions(vm,cycle);
+          playMk48MagazineActions(vm,cycle);
+        }
+        if(ga.mk48GLB)ga.lastAmmo=ammo;
+        const inspectingGenericMagazine=!ga.augGLB&&!ga.spasGLB&&!ga.l115GLB&&!ga.integratedGLB&&ga.mag
+          ? updateMagazineInspection(vm,ga,!!c.inspectMag,dt)
+          : false;
+        if(t.c!=='sg'){
+          if(t.H&&!ga.man){dz=t.H*fk*.9;if(ammo<=0&&!(p>.9))dz=Math.max(dz,t.H);}  // ลูกเลื่อนถอยทุกนัด / ค้างเมื่อกระสุนหมด
+          if(p>=0){
+            Lp=K(p,ga.LK(c.rlE));mo=K(p,ga.MK);mv=!(p>(lm?.44:.36)&&p<(lm?.56:.5));if(p>(lm?.58:.46))ammo=c.max;
+            if(lm){cv=K(p,[[0,0],[.1,0],[.2,1],[.85,1],[.89,0],[1,0]])[0];dz=K(p,[[0,0],[.9,0],[.94,.1],[.97,0],[1,0]])[0];}
+            else if(c.rlE&&t.H)dz=K(p,[[0,t.H],[.86,t.H],[.93,t.H+.02],[.97,0],[1,0]])[0];
+          }
+        }
+        if(t.c==='sr'&&ga.man){ // ลูกเลื่อนมือ: ยกด้าม → ดึงถอย(คัดปลอก) → ดันเข้า → กดล็อก
+          let q=-1;if(p>=.78)q=(p-.78)/.2;else if(p<0&&fa>.18)q=(fa-.18)/ga.cd;
+          if(ga.l115GLB){
+            const active=q>=0&&q<1;
+            if(usingL115Model&&active&&!ga.boltActionActive)playL115Actions(vm, ['Anim_BoltGroupAction', 'Anim_BoltHandleAction'], ga.cd);
+            ga.boltActionActive=usingL115Model&&active;
+          }
+          if(ga.integratedGLB){
+            const active=q>=0&&q<1;
+            if(active&&!ga.boltActionActive)playIntegratedActions(vm,vm.userData.integratedBoltAnimations,ga.cd);
+            ga.boltActionActive=active;
+          }
+          if(q>=0&&q<1){if(p<0&&!c.scoped)fo=Math.max(fo,env(q));hu=K(q,[[0,0],[.2,1],[.78,1],[.92,0],[1,0]])[0];dz=K(q,[[0,0],[.2,0],[.5,.11],[.56,.11],[.8,0],[1,0]])[0];
+            Rp=L3(Rp,[ga.b0.x+Math.cos(hu*1.1)*.085,ga.b0.y+Math.sin(hu*1.1)*.085-.01,ga.b0.z+dz],K(q,[[0,0],[.1,1],[.95,1],[1,0]])[0]);
+            if(q>.5&&!ga.ej&&p<0){ga.ej=1;eject(ga.w0);}}
+          if(fa<.1)ga.ej=0;
+        }
+        if(t.c==='sg'){ // ปั๊มลูกซอง + ใส่กระสุนทีละนัด
+          if(p>=0){const el=p*c.dur,n=c.rlN||1,pm=c.rlMs||500,PT=O(t.mw,0,0,0);
+            if(el<n*pm){const i=Math.floor(el/pm),uu=(el-i*pm)/pm;let h=K(uu,[[0,...O(PT,0,-.07)],[.28,...PO],[.38,...PO],[.7,...O(PT,0,-.09)],[.82,...PT],[1,...O(PT,0,-.07)]]);if(i===0)h=L3(t.lg,h,sm(cl(uu/.25)));Lp=h;
+              if(uu>.26&&uu<.84)sh=uu<.7?O(h,0,.01,-.02):L3(O(h,0,.01,-.02),O(PT,0,.01,0),(uu-.7)/.14);}
+            else{const q=(el-n*pm)/450;dz=K(q,[[0,0],[.4,.13],[.6,.13],[1,0]])[0];Lp=L3(O(PT,0,-.07),O(t.lg,0,0,dz),sm(cl(q/.2)));}
+          }else{const q=(fa-.1)/.5;if(q>=0&&q<1){if(!c.scoped)fo=Math.max(fo,env(q));dz=K(q,[[0,0],[.45,.13],[.55,.13],[1,0]])[0];Lp=O(t.lg,0,0,dz);if(q>.45&&!ga.ej){ga.ej=1;eject(ga.w0);}}if(fa<.1)ga.ej=0;}
+        }
+        if(ga.rd){const n=cl(Math.ceil(ammo/c.max*ga.N),ammo>0?1:0,ga.N);if(n!==ga.shown){ga.shown=n;ga.rd.forEach((r,i)=>r.visible=i<n);ga.fol.position.y=ga.top-(Math.max(n,1)-1)*ga.step-.012;}}
+        if(ga.bl){ // สายกระสุน: เลื่อนทีละข้อต่อทุกนัดที่ยิง
+          if(ga.last<0)ga.last=ammo;if(ammo<ga.last&&p<0)ga.shots+=ga.last-ammo;ga.last=ammo;ga.adv+=(ga.shots-ga.adv)*cl(dt*20);
+          ga.bl.forEach((r,i)=>{const q=((i-ga.adv)%8+8)%8;r.visible=q<Math.min(5.3,ammo)&&!(p>.44&&p<.7);if(q<1)r.position.set(.012-.052*q,.045-.015*q,-.08);else r.position.set(-.04,.03-(q-1)*.02,-.08);});
+          ga.cov.rotation.z=-cv*1.4;
+        }
+        if(ga.trg)ga.trg.position.z=t.tr[2]+ga.trig*.012;ga.ix.rotation.x=-ga.trig*.55;if(ga.ham)ga.ham.rotation.x=-.9*cl(dz/(t.H||.08));
+        if(!usingL115Model){ga.bolt.position.set(ga.b0.x,ga.b0.y,ga.b0.z+dz);ga.bolt.rotation.z=hu*1.1;}
+        const inspectingMagazine=ga.l115GLB&&updateMagazineInspection(vm,ga,!!c.inspectMag,dt,vm.userData.l115MagazineState);
+        if(inspectingMagazine){ga.mag.visible=true;Lp=L3(t.lg,[-0.22,0.10,-0.08],ga.magInspectionProgress);}
+        else if(inspectingGenericMagazine){ga.mag.visible=true;Lp=L3(t.lg,[-0.22,0.10,-0.08],ga.magInspectionProgress);}
+        else if(ga.integratedGLB){ga.mag.visible=mv;}
+        else{ga.mag.position.set(0,mo[0],mo[1]);ga.mag.visible=mv;}
+        if(ga.integratedGLB)ga.lastAmmo=ammo;
+        if(ga.sh){ga.sh.visible=!!sh;if(sh)ga.sh.position.set(sh[0],sh[1],sh[2]);}if(ga.dual&&p>=0)Rp=Lp;ga.fo=fo;
+        if(ga.l115GLB){updateL115Magazine(vm,ammo);if(usingL115Model)updateWeaponAnimations(vm,dt);}
+        if(ga.mk48GLB)updateWeaponAnimations(vm,dt);
+        place(ga,Rp,Lp);return true;
+      }
+      // ท่าทางตัวละครบุคคลที่ 3 (บอท/ผู้เล่นออนไลน์): ยิงสะท้อน, ก้มมือซ้ายเปลี่ยนแมก, ป้อนกระสุนทีละนัด
+      function pose(r,now,fa,rl,ads=0,shell=false,add=false,draw=null,grenade=0){
+        const u=r.userData,wh=u.weaponHolder,wm=wh&&wh.children[0];if(!u.armL||!wm)return;
+        const gl=wh.children.length>1?[wh.children[0],wh.children[1]]:[wm],pr=gl.length>1,k=Math.max(0,1-fa*8),wl=u.wl||0,dr=draw===null?Math.max(0,((u.weaponDrawUntil||0)-now)/450):cl(draw);let dip=0,tilt=0,fo=0;
+        gl.forEach((g,gi)=>{ // ปืนคู่: รีโหลดกระบอกแรกจนเสร็จ แล้วค่อยกระบอกที่สอง
+          let q=rl;if(pr&&rl>=0)q=rl<.5?(gi===0?rl*2:-1):(gi===1?(rl-.5)*2:-1);
+          const mg=g.userData.magGroup,bl=g.userData.boltGroup;let mo=0,mv=true;
+          if(q>=0){fo=Math.max(fo,env(q));if(shell)dip=Math.max(dip,.45*(.5-.5*Math.cos(q*Math.PI*10)));else{dip=Math.max(dip,K(q,[[0,0],[.1,0],[.22,.5],[.45,.85],[.55,.85],[.7,.5],[.86,.5],[.93,0],[1,0]])[0]);mo=K(q,[[0,0],[.14,0],[.34,-.2],[.46,-.45],[.54,-.45],[.64,-.3],[.76,0],[1,0]])[0];mv=!(q>.36&&q<.5);}tilt=Math.max(tilt,Math.sin(q*Math.PI)*.62);}
+          if(mg){
+            const anim=M.get(g);
+            if(mg.parent!==g)setMagazineReloadPose(g,mg,[mo,0],anim?.m4a1MagazineSeatOffsetY||0);
+            else mg.position.y=mo;
+            mg.visible=mv;
+          }
+          if(bl)bl.position.z=fa<.07?Math.sin(Math.PI*fa/.07)*.05:0;
+          if(g.userData?.spasGLB&&q>=.98){const cap=g.userData.spasState.capacity;g.userData.spasAmmo=cap;updateSpasMagazine(g,cap,cap);}
+        });
+        u.armL.rotation.x=.85+ads*.5-dip+dr*.72-k*.18;u.armR.rotation.x=1.05+ads*.45+k*.28-wl*.5+dr*.58;
+        wh.rotation.set(k*.28-fo*.42+wl*1.0+dr*.8,fo*.5,tilt-wl*.2-dr*.12); // ยกปืนขึ้นมาหมุนข้างให้เห็นกลไก / ชิดกำแพงให้ยกปากกระบอกหนี
+        const no=[-fo*.06,fo*.17-wl*.05-dr*.15,fo*.08+wl*.1+dr*.04];
+        if(add){wh.position.x+=no[0];wh.position.y+=no[1];wh.position.z+=no[2];}else wh.position.set(.26-ads*.2+no[0],.43+ads*.08+no[1],-.38+k*.07+no[2]);
+        const gp=cl(grenade),arc=Math.sin(gp*Math.PI);
+        if(gp>0){u.armR.rotation.x-=arc*.72;u.armL.rotation.x-=arc*.38;wh.rotation.x+=(gp<.55?0.12:-0.9)*arc;wh.rotation.z+=arc*.62;wh.position.x+=arc*.11;wh.position.y+=arc*.06;}
+        for(const gun of gl)if(gun.userData.grenadePin)gun.userData.grenadePin.visible=gp<0.64;
+      }
+      // โหมดดูปืน (กด V): ขยายปืนให้เห็นกลไกชัด หมุนช้า ๆ — ยิง/รีโหลดได้ตามปกติ
+      const RELOAD_TILT_Z=.14,RELOAD_TILT_Y=.09; // ปรับความเอียงตอนรีโหลดตรงนี้ (0 = ไม่เอียงเลย)
+      let ins=false;
+      addEventListener('keydown',e=>{
+        if(e.code==='KeyV'&&(!canInspectWeapon||canInspectWeapon())) {
+          ins=!ins;
+          onInspectWeaponToggle?.(ins);
+        }
+      });
+      function focus(vm){const D=M2.get(vm);if(D){const a=M.get(D.a),b=M.get(D.b);return[a?a.fo||0:0,b?b.fo||0:0];}const g=M.get(vm);return g?(g.fo||0):0;}
+      // ดึงปืนมาตรงกลางจอให้เห็นกลไกเองอัตโนมัติ ตอนรีโหลด/ชักลูกเลื่อน/ปั๊มลูกซอง/ป้อนกระสุน (ไม่ต้องกด V) — ชิดกำแพง (wl) จะลดการดึงมา
+      function inspect(vm,now,wl){
+        const D=M2.get(vm),k=1-(wl||0),sw=Math.sin(now*.0004);
+        if(D){
+          if(ins){vm.position.set(0,-.06,-.6);vm.rotation.set(.1,-.5+sw*.25,0);vm.scale.setScalar(1.3);D.a.position.set(.23,0,0);D.b.position.set(-.23,0,0);D.a.rotation.set(0,0,0);D.b.rotation.set(0,0,0);D.a.scale.setScalar(1);D.b.scale.setScalar(1);return;}
+          if(vm.scale.x!==1)vm.scale.setScalar(1);const fo=[0,0]; // ไม่ดึงปืนมากลางจออัตโนมัติอีกต่อไป (ใช้เฉพาะตอนกด V)
+          [D.a,D.b].forEach((g,i)=>{const s=i?-1:1,f=fo[i]*k,o=fo[1-i]*k,bx=s*.23+s*.1*o,by=-.14*o,bz=.05*o,tx=.02-vm.position.x,ty=-.03-vm.position.y,tz=-.62-vm.position.z;
+            g.position.set(bx+(tx-bx)*f,by+(ty-by)*f,bz+(tz-bz)*f);g.rotation.set(.12*f,(-.95+sw*.3)*f,0);g.scale.setScalar(1+.45*f);});
+          return;
+        }
+        const f=ins?1:0,tf=ins?0:focus(vm)*k; // f = โหมดกด V เท่านั้น / tf = เอียงปืนเล็กน้อยตอนชักลูกเลื่อน-เปลี่ยนแมก ให้เห็นกลไกโดยปืนไม่ยื่นออกมา
+        if(tf>.001){vm.rotation.z-=RELOAD_TILT_Z*tf;vm.rotation.y+=RELOAD_TILT_Y*tf;}
+        if(f>.001){const P=vm.position,R=vm.rotation;P.set(P.x+(.02-P.x)*f,P.y+(-.03-P.y)*f,P.z+(-.62-P.z)*f);R.set(R.x+(.12-R.x)*f,R.y+((-.95+sw*.3)-R.y)*f,R.z*(1-f));vm.scale.setScalar(1+.45*f);}
+        else if(vm.scale.x!==1)vm.scale.setScalar(1);
+      }
+      return{rig,update,pose,eject,inspect,dual,setDual,focus,setHands:v=>{handsOn=!!v;},createAugBulletVisual,createL115BulletVisual,createVectorBulletVisual,createAk47BulletVisual,createM4A1BulletVisual,leftAt:(t,p,E)=>t.c==='sg'?L3(t.lg,O(t.mw,0,-.07,0),sm(.5-.5*Math.cos(cl(p)*Math.PI*8))):K(cl(p),leftKeys(t,!!E)),hands:vm=>{const D=M2.get(vm);if(D){const a=M.get(D.a),b=M.get(D.b);return(a&&b)?{R:{gun:D.a,pos:a.hR.position},L:{gun:D.b,pos:b.hL.position}}:null;}const g=M.get(vm);return g?{R:{gun:vm,pos:g.hR.position},L:g.noL?null:{gun:vm,pos:g.hL.position}}:null;},pairOf:vm=>M2.get(vm)||null,has:vm=>M2.has(vm)||M.has(vm),manual:()=>{const g=M.get(getGameplay().viewmodelMesh);return !!(g&&g.man);},updateWeaponAnimations,triggerWeaponAnimation};
+    })();
+
+
+    const flashlightGlowGeo=new THREE.SphereGeometry(0.018,6,6),flashlightGlowMaterials=new Map();
+    function createDeagleWeaponModel(weaponId, weapon, isLite) {
+      const group = new THREE.Group();
+      const magazineGroup = new THREE.Group();
+      const boltGroup = new THREE.Group();
+      const fallback = new THREE.Group();
+      const magazineFallback = new THREE.Group();
+      const dark = new THREE.MeshStandardMaterial({ color: 0x17191d, metalness: 0.72, roughness: 0.38 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0x454a52, metalness: 0.86, roughness: 0.28 });
+      const mods = attachmentFor(weaponId);
+      const stats = getWeaponStats(weaponId);
+      const capacity = Math.floor(Number(stats.mag) || weapon.mag || 7);
+      const magazineInfo = deagleModels.magazines[capacity] || deagleModels.magazines[14];
+      const barrelInfo = deagleModels.barrels[mods.barrel] || null;
+      const muzzleInfo = deagleModels.muzzles[mods.muzzle] || null;
+
+      group.userData.weaponId = weaponId;
+      group.userData.weaponSlot = weapon.slot;
+      group.userData.deagleWeapon = true;
+      group.userData.deagleMagazine = magazineGroup;
+      group.userData.boltGroup = boltGroup;
+      group.userData.magGroup = magazineGroup;
+      group.userData.muzzle = new THREE.Vector3(0, 0.02, -0.3);
+      group.userData.adsY = stats.sightId === 'red-dot' ? -0.1375 : -0.2;
+      group.userData.flashMul = stats.flashMul || 1;
+      group.userData.lastAmmo = capacity;
+      group.add(magazineGroup, boltGroup, fallback);
+      fallback.add(
+        bm(0.11, 0.11, 0.3, steel, 0, 0.015, -0.07),
+        bm(0.105, 0.04, 0.25, dark, 0, 0.09, -0.07),
+        bm(0.09, 0.15, 0.075, dark, 0, -0.08, 0.035)
+      );
+      magazineFallback.add(bm(0.07, 0.12, 0.055, steel, 0, -0.055, 0));
+      magazineGroup.add(magazineFallback);
+      GA.rig(group, weaponId, weapon, 'pi', isLite);
+
+      Promise.all([
+        loadDeagleAsset(deagleModels.core[0]),
+        loadDeagleAsset(magazineInfo[0]),
+        barrelInfo ? loadDeagleAsset(barrelInfo[0]) : Promise.resolve(null),
+        muzzleInfo ? loadDeagleAsset(muzzleInfo[0]) : Promise.resolve(null)
+      ]).then(([coreAsset, magazineAsset, barrelAsset, muzzleAsset]) => {
+        if (group.userData.disposed) return;
+        const core = cloneDeagleAsset(coreAsset, deagleModels.core[1], isLite);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.deagleCore = core;
+        group.userData.deagleGLB = true;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        if (!magazineSocket) throw new Error('Desert Eagle core is missing Socket_Magazine.');
+        magazineSocket.add(magazineGroup);
+        const magazineModel = cloneDeagleAsset(magazineAsset, magazineInfo[1], isLite);
+        magazineModel.userData.capacity = capacity;
+        magazineGroup.add(magazineModel);
+        magazineFallback.visible = false;
+        magazineGroup.userData.deagleBasePosition = magazineGroup.position.clone();
+
+        let barrelModel = null;
+        if (barrelAsset) {
+          barrelModel = cloneDeagleAsset(barrelAsset, barrelInfo[1], isLite);
+          barrelModel.position.set(...barrelInfo[3]);
+          core.add(barrelModel);
+          for (const name of [
+            'DEagle_Barrel_00_Default_Body',
+            'DEagle_Barrel_00_Default_Bore',
+            'DEagle_Barrel_00_Default_FrontSight'
+          ]) {
+            const defaultPart = core.getObjectByName(name);
+            if (defaultPart) defaultPart.visible = false;
+          }
+        }
+        const barrelExit = barrelModel?.getObjectByName(barrelInfo[2])
+          || core.getObjectByName('DE_DefBrl_Socket_Muzzle')
+          || core.getObjectByName('Socket_Barrel');
+        let muzzleModel = null;
+        if (muzzleAsset && barrelExit) {
+          muzzleModel = cloneDeagleAsset(muzzleAsset, muzzleInfo[1], isLite);
+          barrelExit.add(muzzleModel);
+        }
+
+        const sightId = stats.sightId || mods.sight || 'iron';
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (topRail && sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (topRail && sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+
+        group.updateWorldMatrix(true, true);
+        const muzzleFlashSocket = muzzleInfo?.[2] ? muzzleModel?.getObjectByName(muzzleInfo[2]) : null;
+        const muzzleMesh = mods.muzzle === 'suppressor'
+          ? muzzleModel?.getObjectByName('DEagle_Muzzle_01_Suppressor_Mesh')
+          : null;
+        let muzzleWorld = muzzleFlashSocket?.getWorldPosition(new THREE.Vector3());
+        if (!muzzleWorld && muzzleMesh?.isMesh) {
+          muzzleMesh.geometry.computeBoundingBox();
+          const bounds = muzzleMesh.geometry.boundingBox;
+          muzzleWorld = muzzleMesh.localToWorld(new THREE.Vector3(
+            bounds.max.x,
+            (bounds.min.y + bounds.max.y) * 0.5,
+            (bounds.min.z + bounds.max.z) * 0.5
+          ));
+        }
+        if (!muzzleWorld) muzzleWorld = (muzzleModel || barrelExit)?.getWorldPosition(new THREE.Vector3());
+        if (muzzleWorld) group.userData.muzzle.copy(group.worldToLocal(muzzleWorld));
+        fallback.visible = false;
+
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.deagleActions = Object.fromEntries(
+          (coreAsset.animations || [])
+            .filter((clip) => [
+              'Anim_Slide', 'Anim_BoltHead', 'Anim_RecoilSprings',
+              'Anim_Hammer', 'Anim_Trigger', 'Anim_FiringPin',
+              'Anim_SlideStop', 'Anim_MagRelease'
+            ].includes(clip.name.replace(/\.\d+$/, '')))
+            .map((clip) => [clip.name.replace(/\.\d+$/, ''), mixer.clipAction(clip)])
+        );
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('Desert Eagle glTF failed to load:', error);
+      });
+      return group;
+    }
+
+    function updateGlockMagazine(group, ammoCount, capacity) {
+      const magazine = group?.userData?.glockMagazineModel;
+      if (!magazine) return;
+      const ammo = Math.max(0, Math.min(capacity, Math.floor(Number(ammoCount) || 0)));
+      const prefix = magazine.userData.roundPrefix;
+      for (let i = 1; i <= magazine.userData.roundCapacity; i++) {
+        const round = magazine.getObjectByName(`${prefix}_VisRound_${String(i).padStart(2, '0')}`);
+        if (round) round.visible = i <= ammo;
+      }
+    }
+
+    function createGlockWeaponModel(weaponId, weapon, isLite) {
+      const group = new THREE.Group();
+      const magazineGroup = new THREE.Group();
+      const boltGroup = new THREE.Group();
+      const fallback = new THREE.Group();
+      const magazineFallback = new THREE.Group();
+      const dark = new THREE.MeshStandardMaterial({ color: 0x17191d, metalness: 0.62, roughness: 0.46 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0x353a42, metalness: 0.72, roughness: 0.34 });
+      const mods = attachmentFor(weaponId);
+      const stats = getWeaponStats(weaponId);
+      const requestedCapacity = Math.floor(Number(stats.mag) || weapon.mag || 18);
+      const capacity = weapon.dual ? Math.ceil(requestedCapacity / 2) : requestedCapacity;
+      const magazineInfo = glockModels.magazines[capacity] || glockModels.magazines[18];
+      const barrelInfo = glockModels.barrels[mods.barrel] || null;
+      const muzzleInfo = glockModels.muzzles[mods.muzzle] || null;
+      const triggerInfo = glockModels.triggers[mods.trigger] || null;
+
+      group.userData.weaponId = weaponId;
+      group.userData.weaponSlot = weapon.slot;
+      group.userData.glockWeapon = true;
+      group.userData.glockMagazine = magazineGroup;
+      group.userData.boltGroup = boltGroup;
+      group.userData.magGroup = magazineGroup;
+      group.userData.glockMagazineCapacity = capacity;
+      group.userData.glockRpm = stats.rpm || weapon.rpm || 600;
+      group.userData.muzzle = new THREE.Vector3(0, 0.03, -0.16);
+      group.userData.adsY = stats.sightId === 'red-dot' ? -0.08 : -0.2;
+      group.userData.flashMul = stats.flashMul || 1;
+      group.userData.lastAmmo = capacity;
+      group.add(magazineGroup, boltGroup, fallback);
+      fallback.add(
+        bm(0.046, 0.045, 0.25, steel, 0, 0.035, -0.05),
+        bm(0.044, 0.035, 0.23, dark, 0, 0.01, -0.05),
+        bm(0.04, 0.115, 0.066, dark, 0, -0.06, 0.04)
+      );
+      magazineFallback.add(bm(0.032, 0.11, 0.05, steel, 0, -0.065, 0.04));
+      magazineGroup.add(magazineFallback);
+      GA.rig(group, weaponId, weapon, 'pi', isLite);
+
+      Promise.all([
+        loadGlockAsset(glockModels.core[0]),
+        loadGlockAsset(magazineInfo[0]),
+        barrelInfo ? loadGlockAsset(barrelInfo[0]) : Promise.resolve(null),
+        muzzleInfo ? loadGlockAsset(muzzleInfo[0]) : Promise.resolve(null),
+        triggerInfo ? loadGlockAsset(triggerInfo[0]) : Promise.resolve(null)
+      ]).then(([coreAsset, magazineAsset, barrelAsset, muzzleAsset, triggerAsset]) => {
+        if (group.userData.disposed) return;
+        const core = cloneGlockAsset(coreAsset, glockModels.core[1], isLite);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.glockCore = core;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        if (!magazineSocket) throw new Error('Glock-18 core is missing Socket_Magazine.');
+        magazineSocket.add(magazineGroup);
+        const magazineModel = cloneGlockAsset(magazineAsset, magazineInfo[1], isLite);
+        magazineModel.scale.y *= capacity / magazineInfo[2];
+        magazineModel.userData.roundCapacity = magazineInfo[2];
+        magazineModel.userData.roundPrefix = magazineInfo[2] === 17 ? 'G18M17' : magazineInfo[2] === 33 ? 'G18M33' : 'G18M50';
+        magazineGroup.add(magazineModel);
+        magazineFallback.visible = false;
+        magazineGroup.userData.glockBasePosition = magazineGroup.position.clone();
+        group.userData.glockMagazineModel = magazineModel;
+        updateGlockMagazine(group, group.userData.lastAmmo, capacity);
+
+        let barrelModel = null;
+        let barrelExit = core.getObjectByName('G18_DefBrl_Socket_Muzzle');
+        if (barrelAsset) {
+          barrelModel = cloneGlockAsset(barrelAsset, barrelInfo[1], isLite);
+          barrelModel.position.set(-0.01, 0.03, 0);
+          core.add(barrelModel);
+          const defaultTube = core.getObjectByName('G18_Barrel_00_Default_Tube');
+          if (defaultTube) defaultTube.visible = false;
+          barrelExit = new THREE.Group();
+          barrelExit.name = 'Socket_ActiveMuzzle';
+          barrelExit.position.set(barrelInfo[2], 0, 0);
+          barrelModel.add(barrelExit);
+        }
+        if (!barrelExit) throw new Error('Glock-18 core is missing its muzzle socket.');
+
+        let muzzleModel = null;
+        if (muzzleAsset) {
+          muzzleModel = cloneGlockAsset(muzzleAsset, muzzleInfo[1], isLite);
+          barrelExit.add(muzzleModel);
+        }
+
+        if (triggerAsset) {
+          const triggerModel = cloneGlockAsset(triggerAsset, triggerInfo[1], isLite);
+          const trigger = core.getObjectByName('Anim_Trigger');
+          if (!trigger?.isMesh || !triggerModel.isMesh) {
+            throw new Error(`Glock-18 trigger asset "${triggerInfo[0]}" is missing a trigger mesh.`);
+          }
+          trigger.geometry = triggerModel.geometry;
+          trigger.material = triggerModel.material;
+          trigger.userData.sharedAssetResource = true;
+        }
+
+        const sightId = stats.sightId || 'iron';
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (topRail && sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (topRail && sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        else {
+          const ironSight = core.getObjectByName('Socket_ADS_IronSight');
+          if (ironSight) {
+            group.updateWorldMatrix(true, true);
+            group.userData.adsPosition = group.worldToLocal(ironSight.getWorldPosition(new THREE.Vector3()));
+            group.userData.adsY = -group.userData.adsPosition.y;
+          }
+        }
+
+        const leftRail = core.getObjectByName('Socket_Rail_Left');
+        if (stats.laser && leftRail) {
+          mountOtherAttachment(leftRail, group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        }
+        const rightRail = core.getObjectByName('Socket_Rail_Right');
+        if (stats.flashlight && rightRail) {
+          mountOtherAttachment(rightRail, group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+        }
+
+        group.updateWorldMatrix(true, true);
+        const muzzleFlashSocket = muzzleInfo?.[2] ? muzzleModel?.getObjectByName(muzzleInfo[2]) : null;
+        const activeMuzzleExit = muzzleFlashSocket || barrelExit;
+        const muzzleWorld = activeMuzzleExit.getWorldPosition(new THREE.Vector3());
+        group.userData.muzzle.copy(group.worldToLocal(muzzleWorld));
+        group.userData.shotOrigin = activeMuzzleExit;
+        group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        fallback.visible = false;
+
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.glockActions = Object.fromEntries(
+          (coreAsset.animations || []).map((clip) => [
+            clip.name.replace(/\.\d+$/, ''),
+            mixer.clipAction(clip)
+          ])
+        );
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('Glock-18 glTF failed to load:', error);
+      });
+      return group;
+    }
+
+    function updateUspMagazine(group, ammoCount, capacity) {
+      const magazine = group?.userData?.uspMagazineModel;
+      if (!magazine) return;
+      const ammo = Math.max(0, Math.min(capacity, Math.floor(Number(ammoCount) || 0)));
+      const prefix = magazine.userData.roundPrefix;
+      for (let i = 1; i <= magazine.userData.roundCapacity; i++) {
+        const round = magazine.getObjectByName(`${prefix}_VisRound_${String(i).padStart(2, '0')}`);
+        if (round) round.visible = i <= ammo;
+      }
+    }
+
+    function createUspWeaponModel(weaponId, weapon, isLite) {
+      const group = new THREE.Group();
+      const magazineGroup = new THREE.Group();
+      const boltGroup = new THREE.Group();
+      const fallback = new THREE.Group();
+      const magazineFallback = new THREE.Group();
+      const dark = new THREE.MeshStandardMaterial({ color: 0x17191d, metalness: 0.62, roughness: 0.46 });
+      const steel = new THREE.MeshStandardMaterial({ color: 0x353a42, metalness: 0.72, roughness: 0.34 });
+      const mods = attachmentFor(weaponId);
+      const stats = getWeaponStats(weaponId);
+      const capacity = Math.floor(Number(stats.mag) || weapon.mag || 12);
+      const magazineInfo = uspModels.magazines[capacity] || uspModels.magazines[12];
+      const barrelInfo = uspModels.barrels[mods.barrel] || null;
+      const muzzleInfo = uspModels.muzzles[mods.muzzle] || null;
+      const triggerInfo = uspModels.triggers[mods.trigger] || null;
+
+      group.userData.weaponId = weaponId;
+      group.userData.weaponSlot = weapon.slot;
+      group.userData.uspWeapon = true;
+      group.userData.uspMagazine = magazineGroup;
+      group.userData.boltGroup = boltGroup;
+      group.userData.magGroup = magazineGroup;
+      group.userData.uspMagazineCapacity = capacity;
+      group.userData.uspRpm = stats.rpm || weapon.rpm || 300;
+      group.userData.muzzle = new THREE.Vector3(0, 0.035, -0.18);
+      group.userData.adsY = stats.sightId === 'red-dot' ? -0.08 : -0.2;
+      group.userData.flashMul = stats.flashMul || 1;
+      group.userData.lastAmmo = capacity;
+      group.add(magazineGroup, boltGroup, fallback);
+      fallback.add(
+        bm(0.046, 0.04, 0.24, steel, 0, 0.035, -0.05),
+        bm(0.044, 0.032, 0.22, dark, 0, 0.01, -0.05),
+        bm(0.04, 0.115, 0.066, dark, 0, -0.06, 0.04)
+      );
+      magazineFallback.add(bm(0.032, 0.11, 0.05, steel, 0, -0.065, 0.04));
+      magazineGroup.add(magazineFallback);
+      GA.rig(group, weaponId, weapon, 'pi', isLite);
+
+      Promise.all([
+        loadUspAsset(uspModels.core[0]),
+        loadUspAsset(magazineInfo[0]),
+        barrelInfo ? loadUspAsset(barrelInfo[0]) : Promise.resolve(null),
+        muzzleInfo ? loadUspAsset(muzzleInfo[0]) : Promise.resolve(null),
+        triggerInfo ? loadUspAsset(triggerInfo[0]) : Promise.resolve(null)
+      ]).then(([coreAsset, magazineAsset, barrelAsset, muzzleAsset, triggerAsset]) => {
+        if (group.userData.disposed) return;
+        const core = cloneUspAsset(coreAsset, uspModels.core[1], isLite);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.uspCore = core;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        if (!magazineSocket) throw new Error('USP Tactical core is missing Socket_Magazine.');
+        magazineSocket.add(magazineGroup);
+        const magazineModel = cloneUspAsset(magazineAsset, magazineInfo[1], isLite);
+        magazineModel.scale.y *= capacity / magazineInfo[2];
+        magazineModel.userData.roundCapacity = magazineInfo[2];
+        magazineModel.userData.roundPrefix = magazineInfo[3];
+        magazineGroup.add(magazineModel);
+        magazineFallback.visible = false;
+        magazineGroup.userData.uspBasePosition = magazineGroup.position.clone();
+        group.userData.uspMagazineModel = magazineModel;
+        updateUspMagazine(group, group.userData.lastAmmo, capacity);
+
+        let barrelModel = null;
+        let barrelExit = core.getObjectByName('USP_DefBrl_Socket_Muzzle');
+        if (barrelAsset) {
+          barrelModel = cloneUspAsset(barrelAsset, barrelInfo[1], isLite);
+          barrelModel.position.set(...barrelInfo[3]);
+          core.add(barrelModel);
+          const defaultBarrel = core.getObjectByName('USP_Barrel_00_Default');
+          if (defaultBarrel) defaultBarrel.visible = false;
+          barrelExit = barrelModel.getObjectByName(barrelInfo[2]);
+        }
+        if (!barrelExit) throw new Error('USP Tactical core is missing its muzzle socket.');
+
+        let muzzleModel = null;
+        if (muzzleAsset) {
+          muzzleModel = cloneUspAsset(muzzleAsset, muzzleInfo[1], isLite);
+          barrelExit.add(muzzleModel);
+        }
+
+        if (triggerAsset) {
+          const triggerModel = cloneUspAsset(triggerAsset, triggerInfo[1], isLite);
+          const trigger = core.getObjectByName('Anim_Trigger');
+          if (!trigger?.isMesh || !triggerModel.isMesh) {
+            throw new Error(`USP Tactical trigger asset "${triggerInfo[0]}" is missing a trigger mesh.`);
+          }
+          trigger.geometry = triggerModel.geometry;
+          trigger.material = triggerModel.material;
+          trigger.userData.sharedAssetResource = true;
+          const defaultScrew = core.getObjectByName('Anim_Trigger_StopScrew');
+          if (defaultScrew) defaultScrew.visible = false;
+          const customScrew = triggerModel.getObjectByName(triggerInfo[2]);
+          if (customScrew) trigger.add(customScrew.clone(true));
+        }
+
+        const sightId = stats.sightId || 'iron';
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (topRail && sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (topRail && sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        else {
+          const ironSight = core.getObjectByName('Socket_ADS_IronSight');
+          if (ironSight) {
+            group.updateWorldMatrix(true, true);
+            group.userData.adsPosition = group.worldToLocal(ironSight.getWorldPosition(new THREE.Vector3()));
+            group.userData.adsY = -group.userData.adsPosition.y;
+          }
+        }
+
+        const leftRail = core.getObjectByName('Socket_Rail_Left');
+        if (stats.laser && leftRail) {
+          mountOtherAttachment(leftRail, group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        }
+        const rightRail = core.getObjectByName('Socket_Rail_Right');
+        if (stats.flashlight && rightRail) {
+          mountOtherAttachment(rightRail, group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+        }
+
+        group.updateWorldMatrix(true, true);
+        const muzzleFlashSocket = muzzleInfo?.[2] ? muzzleModel?.getObjectByName(muzzleInfo[2]) : null;
+        const activeMuzzleExit = muzzleFlashSocket || barrelExit;
+        const muzzleWorld = activeMuzzleExit.getWorldPosition(new THREE.Vector3());
+        group.userData.muzzle.copy(group.worldToLocal(muzzleWorld));
+        group.userData.shotOrigin = activeMuzzleExit;
+        group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        fallback.visible = false;
+
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.uspActions = Object.fromEntries(
+          (coreAsset.animations || [])
+            .filter((clip) => [
+              'Anim_Slide', 'Anim_RecoilSpring', 'Anim_Barrel', 'Anim_Trigger',
+              'Anim_Hammer', 'Anim_SlideStop', 'Anim_MagRelease'
+            ].includes(clip.name.replace(/\.\d+$/, '')))
+            .map((clip) => [clip.name.replace(/\.\d+$/, ''), mixer.clipAction(clip)])
+        );
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('USP Tactical glTF failed to load:', error);
+      });
+      return group;
+    }
+
+    function createSpasWeaponModel(weaponId, weapon, isLite) {
+      const group = new THREE.Group();
+      const magazineGroup = new THREE.Group();
+      const boltGroup = new THREE.Group();
+      const mods = attachmentFor(weaponId);
+      const stats = getWeaponStats(weaponId);
+      const capacity = Math.floor(Number(stats.mag) || weapon.mag || 8);
+      const magazineInfo = spasModels.magazines[capacity] || null;
+      const ammunitionInfo = spasModels.ammunition[mods.ammunition] || spasModels.ammunition.standard;
+      const barrelInfo = spasModels.barrels[mods.barrel] || null;
+      const muzzleInfo = spasModels.muzzles[mods.muzzle] || null;
+      const triggerInfo = spasModels.triggers[mods.trigger] || null;
+
+      group.userData.weaponId = weaponId;
+      group.userData.weaponSlot = weapon.slot;
+      group.userData.magGroup = magazineGroup;
+      group.userData.boltGroup = boltGroup;
+      group.userData.muzzle = new THREE.Vector3(0, 0.045, -0.5);
+      group.userData.adsY = stats.sightId === 'red-dot' ? -0.1375 : -0.2;
+      group.userData.flashMul = stats.flashMul || 1;
+      group.add(magazineGroup, boltGroup);
+
+      const optionalAsset = (info) => info ? loadSpasAsset(info[0]) : Promise.resolve(null);
+      Promise.all([
+        loadSpasAsset(spasModels.core[0]),
+        loadSpasAsset(ammunitionInfo[0]),
+        optionalAsset(magazineInfo),
+        optionalAsset(barrelInfo),
+        optionalAsset(muzzleInfo),
+        optionalAsset(triggerInfo)
+      ]).then(([coreAsset, ammunitionAsset, magazineAsset, barrelAsset, muzzleAsset, triggerAsset]) => {
+        if (group.userData.disposed) return;
+        const core = cloneSpasAsset(coreAsset, spasModels.core[1], isLite);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.spasCore = core;
+        group.userData.spasGLB = true;
+
+        const magazineSocket = core.getObjectByName(capacity >= 20 ? 'Socket_BoxMag' : 'Socket_MagCap');
+        if (!magazineSocket) throw new Error('SPAS-12 core is missing its magazine socket.');
+        magazineSocket.add(magazineGroup);
+        const magazineModel = magazineAsset ? cloneSpasAsset(magazineAsset, magazineInfo[1], isLite) : null;
+        if (magazineModel) {
+          magazineModel.userData.capacity = capacity;
+          magazineGroup.add(magazineModel);
+        }
+        const tubeCap = core.getObjectByName('Anim_MagTubeCap');
+        if (tubeCap) tubeCap.visible = capacity === 8 || capacity >= 20;
+
+        const shellSlots = Array.from({ length: 8 }, (_, index) => {
+          const slot = core.getObjectByName(`Socket_Shell_${String(index + 1).padStart(2, '0')}`);
+          if (!slot) throw new Error(`SPAS-12 core is missing shell socket ${index + 1}.`);
+          const shell = cloneSpasAsset(ammunitionAsset, ammunitionInfo[1], isLite);
+          slot.add(shell);
+          return slot;
+        });
+        const casingTemplate = cloneSpasAsset(ammunitionAsset, ammunitionInfo[1], isLite);
+        const casingHull = findNamedSuffix(casingTemplate, '_Hull');
+        if (!casingHull) throw new Error(`SPAS-12 ammunition "${ammunitionInfo[0]}" is missing its shell hull.`);
+        casingTemplate.clear();
+        casingTemplate.add(casingHull);
+        casingTemplate.updateWorldMatrix(true, true);
+        const casingBounds = new THREE.Box3().setFromObject(casingHull);
+        casingHull.position.sub(casingBounds.getCenter(new THREE.Vector3()));
+        group.userData.spasCasingTemplate = casingTemplate;
+
+        let barrelModel = null;
+        const muzzleMount = core.getObjectByName('Socket_Muzzle');
+        if (!muzzleMount) throw new Error('SPAS-12 core is missing Socket_Muzzle.');
+        if (barrelAsset) {
+          barrelModel = cloneSpasAsset(barrelAsset, barrelInfo[1], isLite);
+          muzzleMount.add(barrelModel);
+        }
+        let activeMuzzleExit = barrelModel?.getObjectByName('LongBrl_Socket_Muzzle') || core.getObjectByName('Socket_MuzzleExit');
+        if (muzzleAsset) {
+          const muzzle = cloneSpasAsset(muzzleAsset, muzzleInfo[1], isLite);
+          const socket = barrelModel?.getObjectByName('LongBrl_Socket_Muzzle') || muzzleMount;
+          socket.add(muzzle);
+          activeMuzzleExit = muzzle.getObjectByName(muzzleInfo[2]) || muzzle;
+        }
+        if (triggerAsset) {
+          const triggerMount = core.getObjectByName('Socket_TriggerGroup');
+          if (!triggerMount) throw new Error('SPAS-12 core is missing Socket_TriggerGroup.');
+          const defaultTrigger = core.getObjectByName('Anim_Trigger');
+          if (defaultTrigger) defaultTrigger.visible = false;
+          triggerMount.add(cloneSpasAsset(triggerAsset, triggerInfo[1], isLite));
+        }
+
+        const sightId = stats.sightId || 'iron';
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        let adsSocket = null;
+        if (sightId !== 'iron' && topRail) {
+          const optic = new THREE.Group();
+          const opticMetal = new THREE.MeshStandardMaterial({ color: 0x171b22, metalness: 0.72, roughness: 0.38 });
+          const opticGlass = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false });
+          if (sightId === 'red-dot') {
+            optic.add(
+              bm(0.055, 0.012, 0.065, opticMetal, 0, 0.006, 0),
+              bm(0.005, 0.045, 0.008, opticMetal, -0.025, 0.03, 0),
+              bm(0.005, 0.045, 0.008, opticMetal, 0.025, 0.03, 0)
+            );
+            const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.04), opticGlass);
+            lens.position.y = 0.031;
+            lens.renderOrder = 5;
+            const reticle = new THREE.Mesh(new THREE.CircleGeometry(0.003, 10), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: false }));
+            reticle.position.set(0, 0.031, 0.002);
+            reticle.renderOrder = 10;
+            optic.add(lens, reticle);
+          } else {
+            optic.add(
+              cm(0.03, 0.03, 0.14, 12, opticMetal, 0, 0.035, 0, 0, Math.PI / 2),
+              cm(0.036, 0.036, 0.025, 12, opticMetal, 0, 0.035, -0.075, 0, Math.PI / 2),
+              cm(0.036, 0.036, 0.025, 12, opticMetal, 0, 0.035, 0.075, 0, Math.PI / 2)
+            );
+          }
+          topRail.add(optic);
+          if (sightId === 'red-dot') {
+            adsSocket = new THREE.Group();
+            adsSocket.name = 'Socket_ADS_Camera';
+            adsSocket.position.set(0, 0.035, 0);
+            optic.add(adsSocket);
+            mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, optic);
+          } else {
+            mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0], 0, optic);
+          }
+        }
+
+        const leftRail = core.getObjectByName('Socket_Rail_Left');
+        if (stats.laser && leftRail) {
+          const laserMaterial = new THREE.MeshBasicMaterial({ color: stats.laser.color });
+          const fallback = new THREE.Group();
+          fallback.add(
+            bm(0.03, 0.03, 0.06, laserMaterial),
+            new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0.03, 0, 0), new THREE.Vector3(12, 0, 0)]),
+              new THREE.LineBasicMaterial({ color: stats.laser.color, transparent: true, opacity: 0.55 })
+            )
+          );
+          leftRail.add(fallback);
+          mountOtherAttachment(leftRail, group, 'lasers', mods.laser, stats, isLite, [0, 0, 0], 0, fallback);
+        }
+        const rightRail = core.getObjectByName('Socket_Rail_Right');
+        if (stats.flashlight && rightRail) {
+          const flashlight = new THREE.Group();
+          flashlight.add(bm(0.035, 0.035, 0.075, new THREE.MeshStandardMaterial({ color: 0x222831, metalness: 0.65, roughness: 0.35 })));
+          const glow = new THREE.Mesh(flashlightGlowGeo, flashlightGlowMaterials.get(stats.flashlight.color) || new THREE.MeshBasicMaterial({ color: stats.flashlight.color }));
+          glow.position.x = 0.04;
+          flashlight.add(glow);
+          rightRail.add(flashlight);
+          mountOtherAttachment(rightRail, group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0], 0, flashlight);
+        }
+        if (otherAttachmentModels.grips[mods.grip]) {
+          const gripRail = new THREE.Group();
+          gripRail.position.set(0.2, -0.045, 0);
+          core.add(gripRail);
+          mountOtherAttachment(gripRail, group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+
+        group.updateWorldMatrix(true, true);
+        const muzzlePosition = activeMuzzleExit?.getWorldPosition(new THREE.Vector3());
+        if (muzzlePosition) {
+          group.userData.muzzle.copy(group.worldToLocal(muzzlePosition));
+          group.userData.shotOrigin = activeMuzzleExit;
+          group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        }
+        if (adsSocket) {
+          const adsPosition = adsSocket.getWorldPosition(new THREE.Vector3());
+          group.userData.adsPosition = group.worldToLocal(adsPosition);
+          group.userData.adsY = -group.userData.adsPosition.y;
+        }
+        const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 }));
+        flash.position.copy(group.userData.muzzle);
+        flash.visible = false;
+        group.add(flash);
+        group.userData.flashMesh = flash;
+
+        const mixer = new THREE.AnimationMixer(core);
+        core.userData.weaponMixer = mixer;
+        const actions = Object.create(null);
+        for (const clip of coreAsset.animations) actions[clip.name] = mixer.clipAction(clip);
+        group.userData.spasActions = actions;
+        group.userData.spasState = {
+          capacity,
+          magazineGroup,
+          magazineModel,
+          tubeFollower: core.getObjectByName('Anim_TubeFollower'),
+          tubeSpring: core.getObjectByName('Anim_TubeSpring'),
+          shellSlots
+        };
+        group.userData.spasAmmo = capacity;
+        updateSpasMagazine(group, stats.mag, capacity);
+        GA.rig(group, weaponId, weapon, 'sg_spas', isLite);
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('SPAS-12 GLB integration failed:', error);
+      });
+      return group;
+    }
+
+    function createL115WeaponModel(weaponId, weapon, isLite) {
+      const fallback = createProceduralWeaponModel(weaponId, true);
+      const magGroup = fallback.userData.magGroup;
+      const boltGroup = fallback.userData.boltGroup;
+      const flashMesh = fallback.userData.flashMesh;
+      const muzzle = fallback.userData.muzzle.clone();
+      fallback.remove(magGroup, boltGroup, flashMesh);
+
+      const group = new THREE.Group();
+      group.add(fallback, magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
+      const magazineCapacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || 5);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        l115Weapon: true,
+        magGroup,
+        boltGroup,
+        muzzle,
+        flashMesh,
+        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        flashMul: stats.flashMul || 1,
+        l115AmmoCapacity: magazineCapacity
+      };
+      GA.rig(group, weaponId, weapon, 'sr_l115', isLite);
+
+      loadL115Asset(l115Models.core[0]).then((asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneL115Asset(asset, l115Models.core[1], isLite);
+        const requiredNodes = [
+          'Anim_BoltGroup', 'Anim_Trigger', 'Anim_FiringPin', 'Socket_Barrel',
+          'Socket_EjectPort', 'Socket_Magazine', 'Socket_Rail_Top',
+          'Socket_Rail_Left', 'Socket_Rail_Right', 'Socket_Rail_Bottom'
+        ];
+        const missingNode = requiredNodes.find((name) => !core.getObjectByName(name));
+        if (missingNode) throw new Error(`L115A1 core is missing "${missingNode}".`);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.l115Core = core;
+        group.userData.l115Bolt = core.getObjectByName('Anim_BoltGroup');
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.l115Actions = Object.fromEntries(asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+        fallback.visible = false;
+        fallback.userData.disposed = true;
+        boltGroup.clear();
+        boltGroup.visible = false;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        magGroup.clear();
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+        magazineSocket.add(magGroup);
+        const magazineInfo = l115Models.magazines[magazineCapacity];
+        if (!magazineInfo) throw new Error(`Unsupported L115A1 magazine capacity: ${magazineCapacity}.`);
+        loadL115Asset(magazineInfo[0]).then((magazineAsset) => {
+          if (group.userData.disposed) return;
+          const magazine = cloneL115Asset(magazineAsset, magazineInfo[1], isLite);
+          const prefix = `LM${magazineCapacity}_`;
+          const follower = magazine.getObjectByName(`${prefix}Anim_MagFollower`);
+          const spring = magazine.getObjectByName(`${prefix}Anim_MagSpring`);
+          const shell = magazine.getObjectByName(`${prefix}Shell`);
+          if (!follower || !spring || !shell) throw new Error(`L115A1 ${magazineCapacity}-round magazine is missing its follower, spring, or shell.`);
+          magazine.updateWorldMatrix(true, true);
+          const bounds = new THREE.Box3().setFromObject(shell);
+          magGroup.add(magazine);
+          group.userData.l115Magazine = magazine;
+          group.userData.l115MagazineState = {
+            capacity: magazineCapacity,
+            follower,
+            followerY: follower.position.y,
+            spring,
+            springScale: spring.scale.y,
+            travel: (bounds.max.y - bounds.min.y) * 0.34,
+            shell,
+            rounds: []
+          };
+          populateL115MagazineRounds(group);
+          updateL115Magazine(group, group.userData.lastAmmo ?? magazineCapacity);
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`L115A1 ${magazineCapacity}-round magazine failed to load:`, error);
+        });
+
+        const ammunitionId = stats.ammunitionId || mods.ammunition || 'standard';
+        const ammunitionInfo = l115Models.ammunition[ammunitionId] || l115Models.ammunition.standard;
+        group.userData.l115AmmoInfo = ammunitionInfo;
+        loadL115Asset(ammunitionInfo[0]).then((ammunitionAsset) => {
+          if (group.userData.disposed) return;
+          const ammunition = cloneL115Asset(ammunitionAsset, ammunitionInfo[1], true);
+          const casing = ammunition.getObjectByName(ammunitionInfo[2]);
+          if (!casing || !ammunition.getObjectByName(ammunitionInfo[3])) {
+            throw new Error(`L115A1 ammunition "${ammunitionId}" is missing its casing or projectile.`);
+          }
+          const casingTemplate = new THREE.Group();
+          casing.parent.remove(casing);
+          casingTemplate.add(casing);
+          casingTemplate.updateWorldMatrix(true, true);
+          const casingBounds = new THREE.Box3().setFromObject(casing);
+          casing.position.sub(casingBounds.getCenter(new THREE.Vector3()));
+          group.userData.l115CasingTemplate = casingTemplate;
+          populateL115MagazineRounds(group);
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`L115A1 ammunition "${ammunitionId}" failed to load:`, error);
+        });
+
+        const mountBarrelAndMuzzle = async () => {
+          let barrel = core.getObjectByName('L115_Barrel_00_Default');
+          if (!barrel) throw new Error('L115A1 core is missing its default barrel.');
+          const barrelInfo = l115Models.barrels[mods.barrel];
+          let muzzleSocketName = 'DefBrl_Socket_Muzzle';
+          if (barrelInfo) {
+            const barrelAsset = await loadL115Asset(barrelInfo[0]);
+            if (group.userData.disposed) return;
+            const barrelModel = cloneL115Asset(barrelAsset, barrelInfo[1], isLite);
+            const barrelSocket = core.getObjectByName('Socket_Barrel');
+            if (!barrelSocket) throw new Error('L115A1 core is missing Socket_Barrel.');
+            barrel.visible = false;
+            barrelSocket.add(barrelModel);
+            barrel = barrelModel;
+            muzzleSocketName = barrelInfo[2];
+          }
+          const muzzleSocket = barrel.getObjectByName(muzzleSocketName);
+          if (!muzzleSocket) throw new Error(`L115A1 barrel is missing "${muzzleSocketName}".`);
+          let flashSocket = muzzleSocket;
+          const muzzleInfo = l115Models.muzzles[mods.muzzle];
+          if (muzzleInfo) {
+            const muzzleAsset = await loadL115Asset(muzzleInfo[0]);
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneL115Asset(muzzleAsset, muzzleInfo[1], isLite);
+            muzzleSocket.add(muzzleModel);
+            flashSocket = muzzleModel.getObjectByName(muzzleInfo[2]);
+            if (!flashSocket) throw new Error(`L115A1 muzzle device is missing "${muzzleInfo[2]}".`);
+            group.userData.l115Muzzle = muzzleModel;
+          }
+          group.userData.muzzleFlashSocket = flashSocket;
+          group.updateWorldMatrix(true, true);
+          const muzzlePosition = flashSocket.getWorldPosition(new THREE.Vector3());
+          group.userData.muzzle.copy(group.worldToLocal(muzzlePosition));
+          flashMesh.position.copy(group.userData.muzzle);
+          group.userData.l115MuzzleSocket = flashSocket;
+          group.userData.shotOrigin = flashSocket;
+          group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        };
+        mountBarrelAndMuzzle().catch((error) => {
+          if (!group.userData.disposed) console.error('L115A1 barrel or muzzle integration failed:', error);
+        });
+
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (mods.sight === 'red-dot') {
+          mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        } else if (mods.sight !== 'iron') {
+          mountScopeModel(topRail, group, mods.sight, stats, isLite, [0, 0, 0]);
+        }
+        if (otherAttachmentModels.grips[mods.grip]) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.laser) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.flashlight) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+        }
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('L115A1 GLB integration failed:', error);
+      });
+      return group;
+    }
+
+    function createThompsonWeaponModel(weaponId, weapon, isLite) {
+      const fallback = createProceduralWeaponModel(weaponId, true);
+      const magGroup = fallback.userData.magGroup;
+      const boltGroup = fallback.userData.boltGroup;
+      const flashMesh = fallback.userData.flashMesh;
+      const muzzle = fallback.userData.muzzle.clone();
+      fallback.remove(magGroup, boltGroup, flashMesh);
+
+      const group = new THREE.Group();
+      group.add(fallback, magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
+      const magazineCapacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || 30);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        thompsonWeapon: true,
+        magGroup,
+        boltGroup,
+        flashMesh,
+        muzzle,
+        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        flashMul: stats.flashMul || 1,
+        thmMagazineCapacity: magazineCapacity,
+        thmRpm: Number(stats.rpm) || Number(weapon.rpm) || 680,
+        lastAmmo: magazineCapacity
+      };
+      GA.rig(group, weaponId, weapon, 'smg_thm', isLite);
+
+      loadThompsonAsset(thompsonModels.core[0]).then((asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneThompsonAsset(asset, thompsonModels.core[1], isLite);
+        const requiredNodes = [
+          'Anim_BoltCarrier', 'Anim_RecoilSpring', 'Anim_EjectionPortCover',
+          'Anim_Trigger', 'Anim_Hammer', 'Anim_FiringPin', 'Socket_Barrel',
+          'Socket_Chamber', 'Socket_EjectPort', 'Socket_Magazine',
+          'Socket_Rail_Top', 'Socket_Rail_Left', 'Socket_Rail_Right',
+          'Socket_Rail_Bottom', 'Socket_Stock'
+        ];
+        const missingNode = requiredNodes.find((name) => !core.getObjectByName(name));
+        if (missingNode) throw new Error(`Thompson core is missing "${missingNode}".`);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.thmCore = core;
+        for (const name of ['Anim_BoltCarrier', 'Anim_RecoilSpring', 'Anim_EjectionPortCover', 'Anim_Trigger', 'Anim_Hammer', 'Anim_FiringPin']) {
+          const node = core.getObjectByName(name);
+          node.userData._restPos = node.position.clone();
+          node.userData._restRot = node.rotation.clone();
+          node.userData._restScale = node.scale.clone();
+        }
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.thmActions = Object.fromEntries(asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+        fallback.visible = false;
+        fallback.userData.disposed = true;
+        boltGroup.clear();
+        boltGroup.visible = false;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        magGroup.clear();
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+        group.remove(magGroup);
+        magazineSocket.add(magGroup);
+        const magazineInfo = thompsonModels.magazines[magazineCapacity];
+        if (!magazineInfo) throw new Error(`Unsupported Thompson magazine capacity: ${magazineCapacity}.`);
+        loadThompsonAsset(magazineInfo[0]).then((magazineAsset) => {
+          if (group.userData.disposed) return;
+          const magazine = cloneThompsonAsset(magazineAsset, magazineInfo[1], isLite);
+          const prefix = `ThmM${magazineCapacity}_`;
+          const follower = magazine.getObjectByName(`${prefix}Anim_MagFollower`);
+          const spring = magazine.getObjectByName(`${prefix}Anim_MagSpring`);
+          const rotor = magazine.getObjectByName(`${prefix}Anim_MagRotor`);
+          const winder = magazine.getObjectByName(`${prefix}Anim_DrumWinder`);
+          if (!follower) throw new Error(`Thompson ${magazineCapacity}-round magazine is missing its follower.`);
+          const rounds = Array.from({ length: 5 }, (_, index) =>
+            magazine.getObjectByName(`${prefix}VisRound_${String(index + 1).padStart(2, '0')}`)
+          ).filter(Boolean);
+          magazine.updateWorldMatrix(true, true);
+          const bounds = new THREE.Box3().setFromObject(magazine);
+          magGroup.add(magazine);
+          group.userData.thmMagazine = magazine;
+          group.userData.thmMagazineState = {
+            capacity: magazineCapacity,
+            follower,
+            followerY: follower.position.y,
+            spring,
+            springScale: spring?.scale.y || 1,
+            rotor,
+            winder,
+            travel: Math.max(0.035, (bounds.max.y - bounds.min.y) * 0.34),
+            rounds
+          };
+          updateThompsonMagazine(group, group.userData.lastAmmo ?? magazineCapacity);
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`Thompson ${magazineCapacity}-round magazine failed to load:`, error);
+        });
+
+        const ammunitionId = stats.ammunitionId || mods.ammunition || 'standard';
+        const ammunitionInfo = thompsonModels.ammunition[ammunitionId] || thompsonModels.ammunition.standard;
+        loadThompsonAsset(ammunitionInfo[0]).then((ammunitionAsset) => {
+          if (group.userData.disposed) return;
+          const ammunition = cloneThompsonAsset(ammunitionAsset, ammunitionInfo[1], true);
+          const casing = ammunition.getObjectByName(ammunitionInfo[2]);
+          const projectile = ammunition.getObjectByName(ammunitionInfo[3]);
+          if (!casing || !projectile) throw new Error(`Thompson ammunition "${ammunitionId}" is missing its casing or projectile.`);
+          const casingTemplate = new THREE.Group();
+          casing.parent.remove(casing);
+          casingTemplate.add(casing);
+          casingTemplate.updateWorldMatrix(true, true);
+          casing.position.sub(new THREE.Box3().setFromObject(casing).getCenter(new THREE.Vector3()));
+          group.userData.thmCasingTemplate = casingTemplate;
+          const feedRound = projectile.clone(true);
+          feedRound.position.set(-0.041, -0.038, 0);
+          feedRound.visible = false;
+          feedRound.traverse((node) => {
+            if (node.isMesh) node.userData.sharedAssetResource = true;
+          });
+          core.add(feedRound);
+          group.userData.thmFeedRound = feedRound;
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`Thompson ammunition "${ammunitionId}" failed to load:`, error);
+        });
+
+        const muzzleSocketFor = (barrel, name) => barrel.getObjectByName(name);
+        const mountBarrelAndMuzzle = async () => {
+          let barrel = core.getObjectByName('Thompson_Barrel_00_Default');
+          if (!barrel) throw new Error('Thompson core is missing its default barrel.');
+          const barrelInfo = thompsonModels.barrels[mods.barrel];
+          let muzzleSocketName = 'ThmDefBrl_Socket_Muzzle';
+          if (barrelInfo) {
+            const barrelAsset = await loadThompsonAsset(barrelInfo[0]);
+            if (group.userData.disposed) return;
+            const barrelModel = cloneThompsonAsset(barrelAsset, barrelInfo[1], isLite);
+            barrel.visible = false;
+            core.getObjectByName('Socket_Barrel').add(barrelModel);
+            barrel = barrelModel;
+            muzzleSocketName = barrelInfo[2];
+          }
+          const muzzleSocket = muzzleSocketFor(barrel, muzzleSocketName);
+          if (!muzzleSocket) throw new Error(`Thompson barrel is missing "${muzzleSocketName}".`);
+          let flashSocket = muzzleSocket;
+          const muzzleInfo = thompsonModels.muzzles[mods.muzzle];
+          if (muzzleInfo) {
+            const muzzleAsset = await loadThompsonAsset(muzzleInfo[0]);
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneThompsonAsset(muzzleAsset, muzzleInfo[1], isLite);
+            muzzleSocket.add(muzzleModel);
+            flashSocket = muzzleModel.getObjectByName(muzzleInfo[2]);
+            if (!flashSocket) throw new Error(`Thompson muzzle device is missing "${muzzleInfo[2]}".`);
+            group.userData.thmMuzzle = muzzleModel;
+          }
+          group.updateWorldMatrix(true, true);
+          group.userData.thmMuzzleSocket = flashSocket;
+          group.userData.shotOrigin = flashSocket;
+          flashSocket.getWorldPosition(muzzle);
+          group.worldToLocal(muzzle);
+          group.userData.muzzle.copy(muzzle);
+          flashMesh.position.copy(muzzle);
+          group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        };
+        mountBarrelAndMuzzle().catch((error) => {
+          if (!group.userData.disposed) console.error('Thompson barrel or muzzle integration failed:', error);
+        });
+
+        const stockInfo = thompsonModels.stocks[mods.stock];
+        if (stockInfo) {
+          loadThompsonAsset(stockInfo[0]).then((stockAsset) => {
+            if (group.userData.disposed) return;
+            const stock = cloneThompsonAsset(stockAsset, stockInfo[1], isLite);
+            const defaultStock = core.getObjectByName('Thompson_Stock_00_Default');
+            if (!defaultStock) throw new Error('Thompson core is missing its default stock.');
+            defaultStock.visible = false;
+            core.getObjectByName('Socket_Stock').add(stock);
+            group.userData.thmStock = stock;
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error(`Thompson stock "${mods.stock}" failed to load:`, error);
+          });
+        }
+
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (mods.sight === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (mods.sight !== 'iron') mountScopeModel(topRail, group, mods.sight, stats, isLite, [0, 0, 0]);
+        if (otherAttachmentModels.grips[mods.grip]) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.laser) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.flashlight) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+        }
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('Thompson GLB integration failed:', error);
+      });
+      return group;
+    }
+
+    function createVectorWeaponModel(weaponId, weapon, isLite) {
+      const fallback = createProceduralWeaponModel(weaponId, true);
+      const magGroup = fallback.userData.magGroup;
+      const boltGroup = fallback.userData.boltGroup;
+      const flashMesh = fallback.userData.flashMesh;
+      fallback.remove(magGroup, boltGroup, flashMesh);
+
+      const group = new THREE.Group();
+      group.add(fallback, magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
+      const magazineCapacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || 25);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        vectorWeapon: true,
+        magGroup,
+        boltGroup,
+        flashMesh,
+        muzzle: new THREE.Vector3(0, 0.04, -0.5),
+        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        flashMul: stats.flashMul || 1,
+        vectorMagazineCapacity: magazineCapacity
+      };
+      GA.rig(group, weaponId, weapon, 'smg_kriss', isLite);
+
+      loadVectorAsset(vectorModels.core[0]).then((asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneVectorAsset(asset, vectorModels.core[1], isLite);
+        const requiredNodes = ['Anim_Bolt', 'Anim_Trigger', 'Anim_Hammer', 'Socket_Barrel', 'Socket_Magazine', 'Socket_EjectPort', 'Socket_Rail_Top', 'Socket_Rail_Left', 'Socket_Rail_Right', 'Socket_Rail_Bottom'];
+        const missingNode = requiredNodes.find((name) => !core.getObjectByName(name));
+        if (missingNode) throw new Error(`KRISS Vector core is missing "${missingNode}".`);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.vectorCore = core;
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.vectorActions = Object.fromEntries(asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+        fallback.visible = false;
+        fallback.userData.disposed = true;
+        boltGroup.clear();
+        boltGroup.visible = false;
+
+        magGroup.clear();
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+        core.getObjectByName('Socket_Magazine')?.add(magGroup);
+
+        const magazineInfo = vectorModels.magazines[magazineCapacity];
+        if (!magazineInfo) throw new Error(`Unsupported KRISS Vector magazine capacity: ${magazineCapacity}.`);
+        loadVectorAsset(magazineInfo[0]).then((magazineAsset) => {
+          if (group.userData.disposed) return;
+          const magazine = cloneVectorAsset(magazineAsset, magazineInfo[1], isLite);
+          const prefix = `VM${magazineCapacity}_`;
+          const follower = magazine.getObjectByName(`${prefix}Anim_MagFollower`);
+          const spring = magazine.getObjectByName(`${prefix}Anim_MagSpring`);
+          const rotor = magazine.getObjectByName(`${prefix}Anim_MagRotor`);
+          if (!follower) throw new Error(`KRISS Vector ${magazineCapacity}-round magazine is missing its follower.`);
+          magGroup.add(magazine);
+          const followerY = follower.position.y;
+          const springScale = spring?.scale.y || 1;
+          group.userData.vectorMagazine = magazine;
+          group.userData.vectorMagazineState = {
+            capacity: magazineCapacity,
+            follower,
+            followerY,
+            spring,
+            springScale,
+            rotor,
+            travel: magazineCapacity >= 50 ? 0.075 : 0.18
+          };
+          updateVectorMagazine(group, group.userData.lastAmmo ?? magazineCapacity);
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`KRISS Vector ${magazineCapacity}-round magazine failed to load:`, error);
+        });
+
+        const ammunitionId = stats.ammunitionId || mods.ammunition || 'standard';
+        const ammunitionInfo = vectorModels.ammunition[ammunitionId] || vectorModels.ammunition.standard;
+        loadVectorAsset(ammunitionInfo[0]).then((ammunitionAsset) => {
+          if (group.userData.disposed) return;
+          const ammunition = cloneVectorAsset(ammunitionAsset, ammunitionInfo[1], true);
+          const casing = ammunition.getObjectByName(ammunitionInfo[2]);
+          if (!casing) throw new Error(`KRISS Vector ammunition "${ammunitionId}" is missing its casing.`);
+          const casingTemplate = new THREE.Group();
+          casing.parent.remove(casing);
+          casingTemplate.add(casing);
+          const casingBounds = new THREE.Box3().setFromObject(casing);
+          casing.position.sub(casingBounds.getCenter(new THREE.Vector3()));
+          group.userData.vectorCasingTemplate = casingTemplate;
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`KRISS Vector ammunition "${ammunitionId}" failed to load:`, error);
+        });
+
+        const mountBarrelAndMuzzle = async () => {
+          let barrel = core.getObjectByName('Vector_Barrel_00_Default');
+          let muzzleSocketName = 'VecDefBrl_Socket_Muzzle';
+          const barrelInfo = vectorModels.barrels[mods.barrel];
+          if (barrelInfo) {
+            const barrelAsset = await loadVectorAsset(barrelInfo[0]);
+            if (group.userData.disposed) return;
+            const barrelModel = cloneVectorAsset(barrelAsset, barrelInfo[1], isLite);
+            barrel.visible = false;
+            core.getObjectByName('Socket_Barrel')?.add(barrelModel);
+            barrel = barrelModel;
+            muzzleSocketName = barrelInfo[2];
+          }
+          const muzzleSocket = barrel.getObjectByName(muzzleSocketName);
+          if (!muzzleSocket) throw new Error(`KRISS Vector barrel is missing "${muzzleSocketName}".`);
+          let flashSocket = muzzleSocket;
+          const muzzleInfo = vectorModels.muzzles[mods.muzzle];
+          if (muzzleInfo) {
+            const muzzleAsset = await loadVectorAsset(muzzleInfo[0]);
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneVectorAsset(muzzleAsset, muzzleInfo[1], isLite);
+            muzzleSocket.add(muzzleModel);
+            flashSocket = muzzleModel.getObjectByName(muzzleInfo[2]);
+            if (!flashSocket) throw new Error(`KRISS Vector muzzle is missing "${muzzleInfo[2]}".`);
+          }
+          group.updateWorldMatrix(true, true);
+          const worldPosition = flashSocket.getWorldPosition(new THREE.Vector3());
+          group.userData.muzzle.copy(group.worldToLocal(worldPosition));
+          flashMesh.position.copy(group.userData.muzzle);
+          group.userData.vectorShotOrigin = flashSocket;
+          group.userData.vectorShotChamber = core.getObjectByName('Socket_Chamber');
+          group.userData.shotOrigin = flashSocket;
+          group.userData.shotChamber = group.userData.vectorShotChamber;
+        };
+        mountBarrelAndMuzzle().catch((error) => {
+          if (!group.userData.disposed) console.error('KRISS Vector barrel or muzzle integration failed:', error);
+        });
+
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (mods.sight === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (mods.sight !== 'iron') mountScopeModel(topRail, group, mods.sight, stats, isLite, [0, 0, 0]);
+        if (otherAttachmentModels.grips[mods.grip]) mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        if (stats.flashlight) mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('KRISS Vector GLB integration failed:', error);
+      });
+      return group;
+    }
+
+    function createMk48WeaponModel(weaponId, weapon, isLite) {
+      const fallback = createProceduralWeaponModel(weaponId, true);
+      const magGroup = fallback.userData.magGroup;
+      const boltGroup = fallback.userData.boltGroup;
+      const flashMesh = fallback.userData.flashMesh;
+      const muzzle = fallback.userData.muzzle.clone();
+      fallback.remove(magGroup, boltGroup, flashMesh);
+
+      const group = new THREE.Group();
+      group.add(fallback, magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
+      const sightId = stats.sightId || 'iron';
+      const magazineCapacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || 100);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        mk48Weapon: true,
+        mk48FireRate: weapon.rpm || 560,
+        sightId,
+        magGroup,
+        boltGroup,
+        flashMesh,
+        muzzle,
+        adsY: sightId === 'red-dot' ? -0.1375 : -0.2,
+        flashMul: stats.flashMul || 1,
+        mk48MagazineCapacity: magazineCapacity
+      };
+      GA.rig(group, weaponId, weapon, 'lmg_mk46', isLite);
+
+      loadMk48Asset(mk48Models.core[0]).then((asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneMk48Asset(asset, mk48Models.core[1], isLite);
+        const requiredNodes = [
+          'Anim_BCG', 'Anim_FiringPin', 'Anim_FeedPawl', 'Anim_RecoilSpring', 'Anim_Trigger',
+          'Socket_Barrel', 'Socket_Magazine', 'Socket_EjectPort', 'Socket_Chamber',
+          'Socket_Rail_Top', 'Socket_Rail_Left', 'Socket_Rail_Right', 'Socket_Rail_Bottom'
+        ];
+        const missingNode = requiredNodes.find((name) => !core.getObjectByName(name));
+        if (missingNode) throw new Error(`MK48 core is missing "${missingNode}".`);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.mk48Core = core;
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.mk48Actions = Object.fromEntries(asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+        fallback.visible = false;
+        fallback.userData.disposed = true;
+        boltGroup.clear();
+        boltGroup.visible = false;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        const magazineInfo = mk48Models.magazines[magazineCapacity];
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+        if (magazineInfo) {
+          magGroup.clear();
+          magGroup.scale.set(1, 1, 1);
+          loadMk48Asset(magazineInfo[0]).then((magazineAsset) => {
+            if (group.userData.disposed) return;
+            const magazine = cloneMk48Asset(magazineAsset, magazineInfo[1], isLite);
+            magGroup.add(magazine);
+            group.userData.mk48Magazine = magazine;
+            if (magazineAsset.animations.length) {
+              const magazineMixer = new THREE.AnimationMixer(magazine);
+              group.userData.weaponMagazineMixer = magazineMixer;
+              group.userData.mk48MagazineActions = Object.fromEntries(
+                magazineAsset.animations.map((clip) => [clip.name, magazineMixer.clipAction(clip)])
+              );
+            }
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error(`MK48 ${magazineCapacity}-round magazine failed to load:`, error);
+          });
+        }
+        magazineSocket.add(magGroup);
+
+        const ammunitionId = stats.ammunitionId || mods.ammunition || 'standard';
+        const ammunitionInfo = mk48Models.ammunition[ammunitionId] || mk48Models.ammunition.standard;
+        loadMk48Asset(ammunitionInfo[0]).then((ammunitionAsset) => {
+          if (group.userData.disposed) return;
+          const ammunition = cloneMk48Asset(ammunitionAsset, ammunitionInfo[1], true);
+          const casing = ammunition.getObjectByName(ammunitionInfo[2]);
+          if (!casing || !ammunition.getObjectByName(ammunitionInfo[3])) {
+            throw new Error(`MK48 ammunition "${ammunitionId}" is missing its casing or projectile.`);
+          }
+          const casingTemplate = new THREE.Group();
+          casing.parent.remove(casing);
+          casingTemplate.add(casing);
+          casingTemplate.updateWorldMatrix(true, true);
+          const casingBounds = new THREE.Box3().setFromObject(casing);
+          casing.position.sub(casingBounds.getCenter(new THREE.Vector3()));
+          group.userData.mk48CasingTemplate = casingTemplate;
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`MK48 ammunition "${ammunitionId}" failed to load:`, error);
+        });
+
+        const mountBarrelAndMuzzle = async () => {
+          let barrel = core.getObjectByName('Mk48_Barrel_00_Default');
+          if (!barrel) throw new Error('MK48 core is missing its default barrel.');
+          const barrelInfo = mk48Models.barrels[mods.barrel];
+          let muzzleSocketName = 'Mk48DefBrl_Socket_Muzzle';
+          if (barrelInfo) {
+            const barrelAsset = await loadMk48Asset(barrelInfo[0]);
+            if (group.userData.disposed) return;
+            const barrelModel = cloneMk48Asset(barrelAsset, barrelInfo[1], isLite);
+            const barrelSocket = core.getObjectByName('Socket_Barrel');
+            if (!barrelSocket) throw new Error('MK48 core is missing Socket_Barrel.');
+            barrel.visible = false;
+            barrelSocket.add(barrelModel);
+            barrel = barrelModel;
+            muzzleSocketName = barrelInfo[2];
+          }
+          const muzzleSocket = barrel.getObjectByName(muzzleSocketName);
+          if (!muzzleSocket) throw new Error(`MK48 barrel is missing "${muzzleSocketName}".`);
+          let flashSocket = muzzleSocket;
+          const muzzleInfo = mk48Models.muzzles[mods.muzzle];
+          if (muzzleInfo) {
+            const muzzleAsset = await loadMk48Asset(muzzleInfo[0]);
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneMk48Asset(muzzleAsset, muzzleInfo[1], isLite);
+            muzzleSocket.add(muzzleModel);
+            flashSocket = muzzleModel.getObjectByName(muzzleInfo[2]);
+            if (!flashSocket) throw new Error(`MK48 muzzle device is missing "${muzzleInfo[2]}".`);
+          }
+          group.updateWorldMatrix(true, true);
+          const muzzlePosition = flashSocket.getWorldPosition(new THREE.Vector3());
+          group.userData.muzzle.copy(group.worldToLocal(muzzlePosition));
+          flashMesh.position.copy(group.userData.muzzle);
+          group.userData.mk48MuzzleSocket = flashSocket;
+          group.userData.shotOrigin = flashSocket;
+          group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        };
+        mountBarrelAndMuzzle().catch((error) => {
+          if (!group.userData.disposed) console.error('MK48 barrel or muzzle integration failed:', error);
+        });
+
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        if (otherAttachmentModels.grips[mods.grip]) mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        if (stats.flashlight) mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('MK48 GLB integration failed:', error);
+      });
+      return group;
+    }
+
+    function createM4A1WeaponModel(weaponId, weapon, isLite) {
+      const group = new THREE.Group();
+      const magGroup = new THREE.Group(), boltGroup = new THREE.Group();
+      const muzzle = new THREE.Vector3(0, 0.035, -0.47);
+      const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), SHARED_MATS.flash);
+      flashMesh.position.copy(muzzle).add(new THREE.Vector3(0, 0, -0.05));
+      flashMesh.visible = false;
+      group.add(magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
+      const sightId = stats.sightId || mods.sight || 'iron';
+      const magazineCapacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || 30);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        m4a1Weapon: true,
+        m4a1Rpm: stats.rpm || weapon.rpm || 750,
+        m4a1MagazineCapacity: magazineCapacity,
+        magGroup,
+        boltGroup,
+        flashMesh,
+        muzzle,
+        adsY: -0.068,
+        flashMul: stats.flashMul || 1
+      };
+      GA.rig(group, weaponId, weapon, 'm4a1', isLite);
+
+      loadM4A1Asset(m4a1Models.core[0]).then((asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneM4A1Asset(asset, m4a1Models.core[1], isLite);
+        const requiredNodes = [
+          'Anim_BCG', 'Anim_BoltHead', 'Anim_BoltCatch', 'Anim_EjectionPortCover',
+          'Anim_Hammer', 'Anim_Trigger', 'Socket_ADS_IronSight', 'Socket_EjectPort',
+          'Socket_Magazine', 'Socket_Barrel', 'Socket_Stock', 'Socket_Chamber',
+          'Socket_Rail_Top', 'Socket_Rail_Left', 'Socket_Rail_Right', 'Socket_Rail_Bottom',
+          'M4A1_Barrel_00_Default', 'M4A1_Stock_00_Default', 'M4DefBrl_Socket_Muzzle'
+        ];
+        const missing = requiredNodes.find((name) => !core.getObjectByName(name));
+        if (missing) throw new Error(`M4A1 body is missing "${missing}".`);
+        const missingClip = [...M4A1_FIRE_ACTIONS, 'Anim_BoltCatch']
+          .find((name) => !asset.animations.some((clip) => clip.name === name));
+        if (missingClip) throw new Error(`M4A1 body is missing animation "${missingClip}".`);
+
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.m4a1Core = core;
+        core.traverse((node) => {
+          if (!node.name.startsWith('Anim_')) return;
+          node.userData._restPos = node.position.clone();
+          node.userData._restRot = node.rotation.clone();
+          node.userData._restScale = node.scale.clone();
+        });
+
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.m4a1Actions = Object.fromEntries(
+          asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)])
+        );
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        magGroup.clear();
+        magGroup.position.set(0, -0.048, 0);
+        magGroup.rotation.set(0, 0, 0);
+        magazineSocket.add(magGroup);
+        magazineSocket.position.x += 0.05;
+        const magazineInfo = m4a1Models.magazines[magazineCapacity];
+        if (!magazineInfo) throw new Error(`Unsupported M4A1 magazine capacity: ${magazineCapacity}.`);
+        loadM4A1Asset(magazineInfo[0]).then((magazineAsset) => {
+          if (group.userData.disposed) return;
+          const magazine = cloneM4A1Asset(magazineAsset, magazineInfo[1], isLite);
+          const prefix = `M4M${magazineCapacity}_`;
+          magGroup.add(magazine);
+          group.userData.m4a1Magazine = magazine;
+          group.userData.m4a1MagazineState = {
+            capacity: magazineCapacity,
+            follower: magazine.getObjectByName(`${prefix}Anim_MagFollower`),
+            spring: magazine.getObjectByName(`${prefix}Anim_MagSpring`),
+            rotorLeft: magazine.getObjectByName(`${prefix}Anim_MagRotor_L`),
+            rotorRight: magazine.getObjectByName(`${prefix}Anim_MagRotor_R`),
+            visibleRounds: Array.from({ length: 6 }, (_, index) =>
+              magazine.getObjectByName(`${prefix}VisRound_${String(index + 1).padStart(2, '0')}`)
+            )
+          };
+          updateM4A1Magazine(group, group.userData.lastAmmo ?? magazineCapacity);
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`M4A1 ${magazineCapacity}-round magazine failed to load:`, error);
+        });
+
+        const ammunitionId = stats.ammunitionId || mods.ammunition || 'standard';
+        const ammunitionInfo = m4a1Models.ammunition[ammunitionId] || m4a1Models.ammunition.standard;
+        loadM4A1Asset(ammunitionInfo[0]).then((ammunitionAsset) => {
+          if (group.userData.disposed) return;
+          const ammunition = cloneM4A1Asset(ammunitionAsset, ammunitionInfo[1], true);
+          const casing = ammunition.getObjectByName(ammunitionInfo[2]);
+          if (!casing || !ammunition.getObjectByName(ammunitionInfo[3])) {
+            throw new Error(`M4A1 ammunition "${ammunitionId}" is missing its casing or projectile.`);
+          }
+          const casingTemplate = new THREE.Group();
+          const casingClone = casing.clone(true);
+          casingClone.position.sub(new THREE.Box3().setFromObject(casingClone).getCenter(new THREE.Vector3()));
+          casingTemplate.add(casingClone);
+          group.userData.m4a1CasingTemplate = casingTemplate;
+
+          const feedRound = cloneM4A1Asset(ammunitionAsset, ammunitionInfo[1], true);
+          feedRound.visible = false;
+          core.getObjectByName('Socket_Chamber').add(feedRound);
+          group.userData.m4a1FeedRound = feedRound;
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`M4A1 ammunition "${ammunitionId}" failed to load:`, error);
+        });
+
+        const mountBarrelAndMuzzle = async () => {
+          let barrel = core.getObjectByName('M4A1_Barrel_00_Default');
+          let muzzleSocketName = 'M4DefBrl_Socket_Muzzle';
+          const barrelInfo = m4a1Models.barrels[mods.barrel];
+          if (barrelInfo) {
+            const barrelAsset = await loadM4A1Asset(barrelInfo[0]);
+            if (group.userData.disposed) return;
+            const barrelModel = cloneM4A1Asset(barrelAsset, barrelInfo[1], isLite);
+            barrel.visible = false;
+            core.getObjectByName('Socket_Barrel').add(barrelModel);
+            barrel = barrelModel;
+            muzzleSocketName = barrelInfo[2];
+          }
+          const barrelMuzzleSocket = barrel.getObjectByName(muzzleSocketName);
+          if (!barrelMuzzleSocket) throw new Error(`M4A1 barrel is missing "${muzzleSocketName}".`);
+          let flashSocket = barrelMuzzleSocket;
+          const muzzleInfo = m4a1Models.muzzles[mods.muzzle];
+          if (muzzleInfo) {
+            const muzzleAsset = await loadM4A1Asset(muzzleInfo[0]);
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneM4A1Asset(muzzleAsset, muzzleInfo[1], isLite);
+            barrelMuzzleSocket.add(muzzleModel);
+            flashSocket = muzzleModel.getObjectByName(muzzleInfo[2]);
+            if (!flashSocket) throw new Error(`M4A1 muzzle device is missing "${muzzleInfo[2]}".`);
+          }
+          group.updateWorldMatrix(true, true);
+          group.userData.m4a1ShotOrigin = flashSocket;
+          group.userData.shotOrigin = flashSocket;
+          group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+          group.userData.muzzle.copy(group.worldToLocal(flashSocket.getWorldPosition(new THREE.Vector3())));
+          group.userData.flashMesh.position.copy(group.userData.muzzle).add(new THREE.Vector3(0, 0, -0.05));
+        };
+        mountBarrelAndMuzzle().catch((error) => {
+          if (!group.userData.disposed) console.error('M4A1 barrel or muzzle integration failed:', error);
+        });
+
+        const stockInfo = m4a1Models.stocks[mods.stock];
+        if (stockInfo) {
+          loadM4A1Asset(stockInfo[0]).then((stockAsset) => {
+            if (group.userData.disposed) return;
+            const defaultStock = core.getObjectByName('M4A1_Stock_00_Default');
+            if (defaultStock) defaultStock.visible = false;
+            core.getObjectByName('Socket_Stock').add(cloneM4A1Asset(stockAsset, stockInfo[1], isLite));
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error(`M4A1 stock "${mods.stock}" failed to load:`, error);
+          });
+        }
+
+        if (sightId !== 'iron') {
+          const frontSight = core.getObjectByName('Anim_IronSight_Front');
+          const rearSight = core.getObjectByName('Anim_IronSight_Rear');
+          if (frontSight) frontSight.rotation.z = THREE.MathUtils.degToRad(-88);
+          if (rearSight) rearSight.rotation.z = THREE.MathUtils.degToRad(88);
+        }
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        else {
+          const ironSight = core.getObjectByName('Socket_ADS_IronSight');
+          group.updateWorldMatrix(true, true);
+          group.userData.adsPosition = group.worldToLocal(ironSight.getWorldPosition(new THREE.Vector3()));
+          group.userData.adsY = -group.userData.adsPosition.y;
+        }
+        if (otherAttachmentModels.grips[mods.grip]) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        if (stats.flashlight) mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', stats.flashlightId || mods.flashlight, stats, isLite, [0, 0, 0]);
+      }).catch((error) => {
+        if (!group.userData.disposed) {
+          group.userData.loadError = error;
+          console.error('M4A1 GLB integration failed:', error);
+        }
+      });
+      return group;
+    }
+
+    function createAk47WeaponModel(weaponId, weapon, isLite) {
+      const fallback = new THREE.Group();
+      const magGroup = new THREE.Group(), boltGroup = new THREE.Group();
+      const muzzle = new THREE.Vector3(0, 0.035, -0.65);
+      const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), SHARED_MATS.flash);
+      flashMesh.position.copy(muzzle).add(new THREE.Vector3(0, 0, -0.05));
+      flashMesh.visible = false;
+      fallback.add(
+        box(0.075, 0.095, 0.34, SHARED_MATS.darkMetal, 0, 0.015, 0.015),
+        box(0.048, 0.055, 0.22, SHARED_MATS.tan, 0, 0.015, -0.22),
+        cyl(0.014, 0.014, 0.42, 12, SHARED_MATS.steel, 0, 0.035, -0.43, Math.PI / 2),
+        box(0.05, 0.16, 0.07, SHARED_MATS.polymer, 0, -0.11, -0.08, -0.14),
+        box(0.05, 0.12, 0.05, SHARED_MATS.tan, 0, -0.015, 0.31),
+        magGroup, boltGroup, flashMesh
+      );
+      magGroup.add(box(0.044, 0.20, 0.072, SHARED_MATS.polymer, 0, -0.11, -0.04, -0.14));
+      fallback.userData = { magGroup, boltGroup, flashMesh, muzzle };
+
+      const group = new THREE.Group();
+      group.add(fallback, magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
+      const sightId = stats.sightId || 'iron';
+      const magazineCapacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || 30);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        ak47Weapon: true,
+        ak47Rpm: weapon.rpm || 600,
+        sightId,
+        magGroup,
+        boltGroup,
+        flashMesh,
+        muzzle,
+        adsY: sightId === 'red-dot' ? -0.1375 : -0.2,
+        flashMul: stats.flashMul || 1,
+        ak47MagazineCapacity: magazineCapacity
+      };
+      GA.rig(group, weaponId, weapon, 'ar_ak', isLite);
+
+      loadAk47Asset(ak47Models.core[0]).then((asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneAk47Asset(asset, ak47Models.core[1], isLite);
+        const requiredNodes = [
+          'Anim_BCG', 'Anim_EjectCover', 'Anim_FiringPin', 'Anim_Hammer', 'Anim_Trigger', 'Anim_RecoilSpring',
+          'Anim_MagCatch', 'Socket_Barrel', 'Socket_Stock', 'Socket_Magazine', 'Socket_Chamber', 'Socket_EjectPort',
+          'Socket_Rail_Top', 'Socket_Rail_Left', 'Socket_Rail_Right', 'Socket_Rail_Bottom', 'Socket_ADS_IronSight'
+        ];
+        const missing = requiredNodes.find((name) => !core.getObjectByName(name));
+        if (missing) throw new Error(`AK-47 core is missing "${missing}".`);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.ak47Core = core;
+        core.traverse((node) => {
+          if (!node.name.startsWith('Anim_')) return;
+          node.userData._restPos = node.position.clone();
+          node.userData._restRot = node.rotation.clone();
+          node.userData._restScale = node.scale.clone();
+        });
+        group.userData.ak47ShotChamber = core.getObjectByName('Socket_Chamber');
+        group.userData.shotChamber = group.userData.ak47ShotChamber;
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        group.userData.ak47Actions = Object.fromEntries(asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]));
+        fallback.visible = false;
+        fallback.userData.disposed = true;
+        boltGroup.clear();
+        boltGroup.visible = false;
+
+        const magazineSocket = core.getObjectByName('Socket_Magazine');
+        magGroup.clear();
+        magGroup.position.set(0, 0, 0);
+        magGroup.rotation.set(0, 0, 0);
+        magazineSocket.add(magGroup);
+        const magazineInfo = ak47Models.magazines[magazineCapacity];
+        if (!magazineInfo) throw new Error(`Unsupported AK-47 magazine capacity: ${magazineCapacity}.`);
+        loadAk47Asset(magazineInfo[0]).then((magazineAsset) => {
+          if (group.userData.disposed) return;
+          const magazine = cloneAk47Asset(magazineAsset, magazineInfo[1], isLite);
+          magGroup.add(magazine);
+          group.userData.ak47Magazine = magazine;
+          const prefix = `AKM${magazineCapacity}_`;
+          const follower = magazine.getObjectByName(`${prefix}Anim_MagFollower`);
+          const spring = magazine.getObjectByName(`${prefix}Anim_MagSpring`);
+          const followerRange = getMagazineAnimationRange(magazineAsset.animations, follower, 'position');
+          const springRange = getMagazineAnimationRange(magazineAsset.animations, spring, 'scale');
+          if (magazineCapacity <= 50 && (!follower || !spring || !followerRange || !springRange)) {
+            throw new Error(`AK-47 ${magazineCapacity}-round magazine is missing its follower or spring animation.`);
+          }
+          group.userData.ak47MagazineState = {
+            capacity: magazineCapacity,
+            follower,
+            followerRange,
+            spring,
+            springRange,
+            rotor: magazine.getObjectByName(`${prefix}Anim_MagRotor`),
+            winder: magazine.getObjectByName(`${prefix}Anim_DrumWinder`)
+          };
+          updateAk47Magazine(group, group.userData.lastAmmo ?? magazineCapacity);
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`AK-47 ${magazineCapacity}-round magazine failed to load:`, error);
+        });
+
+        const ammunitionId = stats.ammunitionId || mods.ammunition || 'standard';
+        const ammunitionInfo = ak47Models.ammunition[ammunitionId] || ak47Models.ammunition.standard;
+        loadAk47Asset(ammunitionInfo[0]).then((ammunitionAsset) => {
+          if (group.userData.disposed) return;
+          const ammunition = cloneAk47Asset(ammunitionAsset, ammunitionInfo[1], true);
+          const casing = ammunition.getObjectByName(ammunitionInfo[2]);
+          if (!casing || !ammunition.getObjectByName(ammunitionInfo[3])) {
+            throw new Error(`AK-47 ammunition "${ammunitionId}" is missing its casing or projectile.`);
+          }
+          const casingTemplate = new THREE.Group();
+          const casingClone = casing.clone(true);
+          const casingBounds = new THREE.Box3().setFromObject(casingClone);
+          casingClone.position.sub(casingBounds.getCenter(new THREE.Vector3()));
+          casingTemplate.add(casingClone);
+          group.userData.ak47CasingTemplate = casingTemplate;
+
+          const chamberSocket = core.getObjectByName('Socket_Chamber');
+          const chamberRound = cloneAk47Asset(ammunitionAsset, ammunitionInfo[1], true);
+          const feedRound = cloneAk47Asset(ammunitionAsset, ammunitionInfo[1], true);
+          feedRound.visible = false;
+          chamberSocket.add(chamberRound, feedRound);
+          group.userData.ak47ChamberRound = chamberRound;
+          group.userData.ak47ChamberProj = chamberRound.getObjectByName(ammunitionInfo[3]);
+          group.userData.ak47FeedRound = feedRound;
+        }).catch((error) => {
+          if (!group.userData.disposed) console.error(`AK-47 ammunition "${ammunitionId}" failed to load:`, error);
+        });
+
+        const mountBarrelAndMuzzle = async () => {
+          let barrel = core.getObjectByName('AK47_Barrel_00_Default');
+          if (!barrel) throw new Error('AK-47 core is missing its default barrel.');
+          let muzzleSocketName = 'AKDefBrl_Socket_Muzzle';
+          const barrelInfo = ak47Models.barrels[mods.barrel];
+          if (barrelInfo) {
+            const barrelAsset = await loadAk47Asset(barrelInfo[0]);
+            if (group.userData.disposed) return;
+            const barrelModel = cloneAk47Asset(barrelAsset, barrelInfo[1], isLite);
+            barrel.visible = false;
+            core.getObjectByName('Socket_Barrel').add(barrelModel);
+            barrel = barrelModel;
+            muzzleSocketName = barrelInfo[2];
+          }
+          const muzzleSocket = barrel.getObjectByName(muzzleSocketName);
+          if (!muzzleSocket) throw new Error(`AK-47 barrel is missing "${muzzleSocketName}".`);
+          let flashSocket = muzzleSocket;
+          const muzzleInfo = ak47Models.muzzles[mods.muzzle];
+          if (muzzleInfo) {
+            const muzzleAsset = await loadAk47Asset(muzzleInfo[0]);
+            if (group.userData.disposed) return;
+            const muzzleModel = cloneAk47Asset(muzzleAsset, muzzleInfo[1], isLite);
+            muzzleSocket.add(muzzleModel);
+            flashSocket = muzzleModel.getObjectByName(muzzleInfo[2]);
+            if (!flashSocket) throw new Error(`AK-47 muzzle is missing "${muzzleInfo[2]}".`);
+          }
+          group.updateWorldMatrix(true, true);
+          const worldPosition = flashSocket.getWorldPosition(new THREE.Vector3());
+          group.userData.muzzle.copy(group.worldToLocal(worldPosition));
+          flashMesh.position.copy(group.userData.muzzle);
+          group.userData.ak47ShotOrigin = flashSocket;
+          group.userData.shotOrigin = flashSocket;
+        };
+        mountBarrelAndMuzzle().catch((error) => {
+          if (!group.userData.disposed) console.error('AK-47 barrel or muzzle integration failed:', error);
+        });
+
+        const stockInfo = ak47Models.stocks[mods.stock];
+        if (stockInfo) {
+          loadAk47Asset(stockInfo[0]).then((stockAsset) => {
+            if (group.userData.disposed) return;
+            const defaultStock = core.getObjectByName('AK47_Stock_00_Default');
+            if (defaultStock) defaultStock.visible = false;
+            const stockModel = cloneAk47Asset(stockAsset, stockInfo[1], isLite);
+            core.getObjectByName('Socket_Stock').add(stockModel);
+            group.userData.ak47Stock = stockModel;
+          }).catch((error) => {
+            if (!group.userData.disposed) console.error(`AK-47 stock "${mods.stock}" failed to load:`, error);
+          });
+        }
+
+        const topRail = core.getObjectByName('Socket_Rail_Top');
+        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        else {
+          const ironSight = core.getObjectByName('Socket_ADS_IronSight');
+          group.updateWorldMatrix(true, true);
+          group.userData.adsPosition = group.worldToLocal(ironSight.getWorldPosition(new THREE.Vector3()));
+          group.userData.adsY = -group.userData.adsPosition.y;
+        }
+        if (otherAttachmentModels.grips[mods.grip]) {
+          mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
+        }
+        if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
+        if (stats.flashlight) mountOtherAttachment(core.getObjectByName('Socket_Rail_Right'), group, 'flashlights', mods.flashlight, stats, isLite, [0, 0, 0]);
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error('AK-47 GLB integration failed:', error);
+      });
+      return group;
+    }
+
+    function createProceduralWeaponModel(wid0,lite=false) {
+      const w=WEAPONS[wid0], wid=w.model||wid0, g=new THREE.Group();
+      g.userData.weaponId=wid0;g.userData.weaponSlot=w.slot;
+      if(wid==='ar_aug')return createAugWeaponModel(wid0,w,lite);
+      if(wid==='sg_spas')return createSpasWeaponModel(wid0,w,lite);
+      const dk=new THREE.MeshStandardMaterial({color:0x1a1d24,roughness:0.38,metalness:0.72}), bd=new THREE.MeshStandardMaterial({color:w.color,roughness:0.4,metalness:0.48});
+      const st=new THREE.MeshStandardMaterial({color:0x94a3b8,roughness:0.22,metalness:0.88}), ln=new THREE.MeshBasicMaterial({color:0xef4444}), br=new THREE.MeshStandardMaterial({color:0xd97706,roughness:0.3,metalness:0.85});
+      const mag=new THREE.Group(), bolt=new THREE.Group(); g.add(mag,bolt); g.userData.magGroup=mag; g.userData.boltGroup=bolt;
+      if(w.slot===1){
+        if(wid==='ar_aug'){g.add(bm(0.082,0.135,0.56,bd,0,0,0.04),bm(0.088,0.05,0.28,dk,0,0.04,0.2),cm(0.015,0.015,0.45,10,st,0,0.035,-0.44,Math.PI/2),cm(0.022,0.02,0.07,8,dk,0,0.035,-0.68,Math.PI/2),bm(0.042,0.025,0.24,dk,0,0.08,-0.05),cm(0.022,0.022,0.16,12,dk,0,0.115,-0.05,Math.PI/2),bm(0.012,0.012,0.01,ln,0,0.115,0.028),bm(0.044,0.11,0.058,dk,0,-0.095,-0.08),bm(0.036,0.09,0.045,dk,0,-0.085,-0.27));mag.add(bm(0.05,0.16,0.085,dk,0,-0.1,0.17));bolt.add(bm(0.03,0.02,0.06,st,0.045,0.03,-0.08));}
+        else if(wid==='sg_spas'){g.add(bm(0.082,0.125,0.52,bd,0,0,0.05),cm(0.018,0.018,0.58,10,st,0,0.045,-0.42,Math.PI/2),bm(0.055,0.02,0.44,dk,0,0.068,-0.34),cm(0.015,0.015,0.5,10,dk,0,-0.01,-0.38,Math.PI/2),bm(0.048,0.12,0.068,dk,0,-0.09,0.22),bm(0.055,0.03,0.34,st,0,0.075,0.1));bolt.add(bm(0.064,0.06,0.22,dk,0,-0.01,-0.3));}
+        else if(wid==='sr_l115'){g.add(bm(0.076,0.11,0.68,bd,0,-0.01,0.09),bm(0.068,0.09,0.28,bd,0,-0.01,0.48),bm(0.06,0.035,0.14,dk,0,0.055,0.48),cm(0.016,0.02,0.76,12,dk,0,0.04,-0.56,Math.PI/2),bm(0.052,0.046,0.09,st,0,0.04,-0.95),cm(0.026,0.022,0.34,14,dk,0,0.115,-0.08,Math.PI/2),cm(0.033,0.028,0.09,14,dk,0,0.115,-0.25,Math.PI/2),bm(0.048,0.045,0.03,st,0,0.08,-0.14),bm(0.048,0.045,0.03,st,0,0.08,0.02));mag.add(bm(0.048,0.12,0.085,dk,0,-0.1,-0.03));bolt.add(cm(0.008,0.008,0.08,8,st,0.05,0.04,0.05,0,Math.PI/2));}
+        else if(wid==='smg_kriss'){g.add(bm(0.074,0.145,0.44,bd,0,-0.01,0.02),bm(0.065,0.05,0.24,dk,0,0.02,0.3),cm(0.014,0.014,0.24,10,dk,0,0.035,-0.28,Math.PI/2),bm(0.036,0.036,0.06,dk,0,-0.03,-0.23),bm(0.045,0.055,0.09,dk,0,0.095,-0.05),bm(0.02,0.02,0.01,ln,0,0.095,-0.05));mag.add(bm(0.038,0.24,0.055,dk,0,-0.13,-0.14));bolt.add(bm(0.02,0.02,0.05,st,0.042,0.03,-0.06));}
+        else if(wid==='lmg_mk46'){g.add(bm(0.11,0.14,0.62,dk,0,0,0.02),cm(0.022,0.022,0.56,10,st,0,0.04,-0.5,Math.PI/2),bm(0.095,0.075,0.32,dk,0,0.02,-0.35),bm(0.05,0.1,0.24,dk,0,0.01,0.38),bm(0.04,0.045,0.08,dk,0,0.1,0.02));mag.add(bm(0.17,0.135,0.15,new THREE.MeshStandardMaterial({color:0x3f6212}),-0.04,-0.1,-0.08),bm(0.08,0.02,0.04,br,-0.04,-0.01,-0.08));bolt.add(bm(0.03,0.025,0.07,st,0.06,0.04,0));}
+      } else if(w.slot===2){
+        const sm=wid==='p_deagle'?st:bd; g.add(bm(0.044,0.038,0.24,dk,0,0,-0.05),bm(0.04,0.115,0.066,dk,0,-0.06,0.04)); bolt.add(bm(0.046,0.048,0.27,sm,0,0.038,-0.05),bm(0.012,0.012,0.012,ln,0,0.065,0.06)); mag.add(bm(0.032,0.11,0.05,st,0,-0.065,0.04));
+      } else if(w.slot===3){
+        g.add(bm(0.032,0.038,0.15,dk,0,-0.03,0.05),bm(0.052,0.018,0.022,st,0,-0.01,-0.03));
+        if(wid==='m_kukri'){const b=bm(0.01,0.075,0.3,st,0,0.02,-0.16);b.rotation.x=-0.22;g.add(b);} else if(wid==='m_fang') g.add(bm(0.01,0.055,0.33,br,0,0,-0.18)); else g.add(bm(0.01,0.045,0.27,st,0,0,-0.15));
+      } else if(w.slot===4){
+        g.add(new THREE.Mesh(new THREE.SphereGeometry(0.075,14,14),bd),bm(0.035,0.045,0.035,st,0,0.075,0),bm(0.018,0.08,0.025,dk,0.035,0.04,0));
+        const pin=new THREE.Group(),ring=new THREE.Mesh(new THREE.TorusGeometry(0.025,0.004,6,12),st);
+        ring.rotation.x=Math.PI/2;pin.add(ring,bm(0.008,0.055,0.008,st,0.025,0.07,0.02));pin.position.set(-0.035,0.11,0.015);g.add(pin);g.userData.grenadePin=pin;
+      }
+      const mzv=(()=>{const bb=new THREE.Box3().setFromObject(g),by={ar_aug:.035,sg_spas:.045,sr_l115:.04,smg_kriss:.035,lmg_mk46:.04}[wid];return new THREE.Vector3(0,by??(w.slot===2?.038:.03),isFinite(bb.min.z)&&bb.min.z<0?bb.min.z:-.3);})();
+      const muzzleType=attachmentFor(wid0).muzzle,muzzleExtension=muzzleType==='suppressor'?0.24:muzzleType==='compensator'?0.07:muzzleType==='flashHider'?0.05:0;
+      if(muzzleExtension){g.add(cm(muzzleType==='suppressor'?.028:.024,muzzleType==='suppressor'?.028:.024,muzzleExtension,12,dk,0,mzv.y,mzv.z-muzzleExtension/2,Math.PI/2));mzv.z-=muzzleExtension;}
+      const fm=new THREE.Mesh(new THREE.OctahedronGeometry(0.09,0),new THREE.MeshBasicMaterial({color:0xfef08a,transparent:true,opacity:0.9}));
+      fm.position.set(mzv.x,mzv.y,mzv.z-0.06); fm.visible=false; g.userData.muzzle=mzv; g.add(fm); g.userData.flashMesh=fm;
+      g.children.forEach(c=>{if(c!==mag&&c!==bolt&&c.position.y>0.07)c.userData.hideADS=true;});
+      const attachmentStats=ATTACHMENT_SUPPORT[wid0]?getWeaponStats(wid0):null,sight=attachmentStats?.sightId||'iron';
+      if(sight==='red-dot'){
+        const fallback=new THREE.Group();
+        const glass=new THREE.MeshBasicMaterial({color:0x9fd8ff,transparent:true,opacity:0.07,side:THREE.DoubleSide,depthWrite:false});
+        const lens=new THREE.Mesh(new THREE.PlaneGeometry(0.046,0.05),glass);lens.position.set(0,0.1375,0.02);lens.renderOrder=5;
+        const dotM=new THREE.MeshBasicMaterial({color:0xff2a2a,depthTest:false,transparent:true});
+        const dot=cm(0.0035,0.0035,0.002,10,dotM,0,0.1375,0.02,Math.PI/2);dot.renderOrder=10;
+        const fr=[bm(0.05,0.012,0.07,dk,0,0.1,0.02),bm(0.004,0.055,0.01,dk,-0.026,0.1375,0.02),bm(0.004,0.055,0.01,dk,0.026,0.1375,0.02),bm(0.054,0.004,0.02,dk,0,0.166,0.014)];fallback.add(...fr,lens,dot);g.add(fallback);
+        mountRedDotModel(g,g,lite,[0,0.1,0.02],Math.PI/2,fallback);
+      } else if(sight!=='iron'){
+        const fallback = new THREE.Group();
+        fallback.add(cm(0.055,0.055,0.24,16,dk,0,0.035,0,Math.PI/2),cm(0.046,0.046,0.035,16,st,0,0.035,-0.095,Math.PI/2),cm(0.046,0.046,0.035,16,st,0,0.035,0.155,Math.PI/2));
+        fallback.add(bm(0.075,0.018,0.12,dk,0,-0.02,0));
+        g.add(fallback);
+        mountScopeModel(g, g, sight, attachmentStats, lite, [0, 0.12, 0.03], Math.PI / 2, fallback);
+      }
+      const attachmentMods=attachmentFor(wid0);
+      if(attachmentStats?.grip&&otherAttachmentModels.grips[attachmentMods.grip]){
+        const gripMount=new THREE.Group();gripMount.position.set(0,-0.085,-0.18);g.add(gripMount);
+        mountOtherAttachment(gripMount,g,'grips',attachmentMods.grip,attachmentStats,lite,[0,0,0]);
+      }
+      if(attachmentStats?.flashlight){
+        const flashlight=attachmentStats.flashlight,color=flashlight.color||0xfff1c2;
+        if(!flashlightGlowMaterials.has(color))flashlightGlowMaterials.set(color,new THREE.MeshBasicMaterial({color}));
+        const glow=new THREE.Mesh(flashlightGlowGeo,flashlightGlowMaterials.get(color));
+        glow.position.set(0.085,-0.055,-0.29);
+        const fallback=new THREE.Group();
+        fallback.add(bm(0.055,0.055,0.13,dk,0.085,-0.055,-0.24),glow);
+        g.add(fallback);
+        mountOtherAttachment(g,g,'flashlights',attachmentMods.flashlight,attachmentStats,lite,[0.085,-0.055,-0.24],Math.PI/2,fallback);
+      }
+      if(attachmentStats?.laser){
+        const laser=attachmentStats.laser,beam=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0),new THREE.Vector3(0,0,-14)]),new THREE.LineBasicMaterial({color:laser.color,transparent:true,opacity:0.62}));
+        const fallback=new THREE.Group();
+        beam.position.set(-0.07,-0.055,mzv.z-0.1);
+        fallback.add(bm(0.025,0.025,0.045,new THREE.MeshBasicMaterial({color:laser.color}),-0.07,-0.055,mzv.z-0.04),beam);
+        g.add(fallback);
+        mountOtherAttachment(g,g,'lasers',attachmentMods.laser,attachmentStats,lite,[-0.07,-0.055,mzv.z-0.04],Math.PI/2,fallback);
+      }
+      GA.rig(g,wid0,w,wid,lite);
+      g.userData.adsY=sight==='red-dot'?-0.1375:-0.2;g.userData.flashMul=attachmentStats?.flashMul||1;
+      const cap=ATTACHMENT_SUPPORT[wid0]?.mags;
+      const magazine=Number(attachmentFor(wid0).mag);
+      if(cap&&cap.includes(magazine)&&mag.children.length)mag.scale.y=Math.max(0.72,Math.min(1.45,magazine/(wid0==='vector_dual'?w.mag/2:w.mag)));
+      return g;
+    }
+
+    const integratedWeaponModels = {
+      revolver: {
+        folder: 'Magnum-Revolver', body: 'Rev-Body.glb', root: 'Rev_Core_Root',
+        muzzle: 'Rev_DefBrl_Socket_Muzzle', rig: 'p_deagle', defaultMag: 6,
+        fire: ['Anim_Cylinder', 'Anim_Hammer', 'Anim_Trigger'],
+        reload: ['Anim_CylinderLatch', 'Anim_Crane', 'Anim_EjectorRod'],
+        magazines: {
+          6: ['Rev-MAG-06.glb', 'Rev_Mag_006rd'],
+          8: ['Rev-MAG-08.glb', 'Rev_Mag_008rd']
+        }
+      },
+      mp40: {
+        folder: 'MP40', body: 'MP40-Body.glb', root: 'MP40_Core_Root',
+        muzzle: 'MP40_DefBrl_Socket_Muzzle', rig: 'smg_kriss', defaultMag: 32,
+        fire: ['Anim_BoltCarrier', 'Anim_RecoilSpring', 'Anim_Trigger'],
+        reload: ['Anim_MagRelease'],
+        magazines: {
+          32: ['MP40-MAG-32.glb', 'MP40_Mag_032rd'],
+          40: ['MP40-MAG-40.glb', 'MP40_Mag_040rd'],
+          64: ['MP40-MAG-64-Twin.glb', 'MP40_Mag_064rd']
+        }
+      },
+      kar98: {
+        folder: 'Kar98k', body: 'Kar98-Body.glb', root: 'Kar98_Core_Root',
+        muzzle: 'Kar98_DefBrl_Socket_Muzzle', rig: 'sr_l115', defaultMag: 5,
+        fire: ['Anim_FiringPin', 'Anim_Trigger'],
+        bolt: ['Anim_BoltGroup'], reload: [],
+        magazines: {
+          5: ['Kar98-MAG-05.glb', 'Kar98_Mag_005rd'],
+          10: ['Kar98-MAG-10.glb', 'Kar98_Mag_010rd'],
+          15: ['Kar98-MAG-15.glb', 'Kar98_Mag_015rd']
+        }
+      },
+      m200: {
+        folder: 'M200', body: 'M200-Body.glb', root: 'M200_Core_Root',
+        muzzle: 'M200_DefBrl_Socket_Muzzle', rig: 'sr_l115', defaultMag: 7,
+        fire: ['Anim_FiringPin', 'Anim_Trigger'],
+        bolt: ['Anim_BoltGroup'], reload: [],
+        magazines: {
+          7: ['M200-MAG-07.glb', 'M200_Mag_007rd'],
+          10: ['M200-MAG-10.glb', 'M200_Mag_010rd'],
+          14: ['M200-MAG-14.glb', 'M200_Mag_014rd']
+        }
+      },
+      barrett: {
+        folder: 'BarrettM82', body: 'M82-Body.glb', root: 'M82_Core_Root',
+        muzzle: 'M82_DefBrl_Socket_Muzzle', rig: 'sr_l115', defaultMag: 10,
+        fire: ['Anim_BoltCarrier', 'Anim_RecoilSprings', 'Anim_Barrel', 'Anim_Trigger'],
+        reload: [],
+        magazines: {
+          10: ['M82-MAG-10.glb', 'M82_Mag_010rd'],
+          12: ['M82-MAG-12.glb', 'M82_Mag_012rd'],
+          15: ['M82-MAG-15.glb', 'M82_Mag_015rd']
+        }
+      },
+      scar_h: {
+        folder: 'SCARH', body: 'SCAR-Body.glb', root: 'SCAR_Core_Root',
+        muzzle: 'SCAR_DefBrl_Socket_Muzzle', rig: 'ar_aug', defaultMag: 20,
+        fire: ['Anim_BoltCarrier', 'Anim_Trigger'],
+        reload: ['Anim_MagRelease'],
+        magazines: {
+          20: ['SCAR-MAG-20.glb', 'SCAR_Mag_020rd'],
+          25: ['SCAR-MAG-25.glb', 'SCAR_Mag_025rd'],
+          30: ['SCAR-MAG-30.glb', 'SCAR_Mag_030rd'],
+          50: ['SCAR-MAG-50-Drum.glb', 'SCAR_Mag_050rd']
+        }
+      },
+      famas: {
+        folder: 'FAMAS', body: 'FAMAS-Body.glb', root: 'FAMAS_Core_Root',
+        muzzle: 'FAMAS_DefBrl_Socket_Muzzle', rig: 'ar_aug', defaultMag: 25,
+        fire: ['Anim_BoltCarrier', 'Anim_Trigger'],
+        reload: ['Anim_MagRelease'],
+        magazines: {
+          25: ['FAMAS-MAG-25.glb', 'FAMAS_Mag_025rd'],
+          30: ['FAMAS-MAG-30.glb', 'FAMAS_Mag_030rd'],
+          40: ['FAMAS-MAG-40.glb', 'FAMAS_Mag_040rd'],
+          60: ['FAMAS-MAG-60.glb', 'FAMAS_Mag_060rd'],
+          100: ['FAMAS-MAG-100-Drum.glb', 'FAMAS_Mag_100rd']
+        }
+      },
+      p90: {
+        folder: 'P90', body: 'P90-Body.glb', root: 'P90_Core_Root',
+        muzzle: 'P90_DefBrl_Socket_Muzzle', rig: 'smg_kriss', defaultMag: 50,
+        fire: ['Anim_BoltCarrier', 'Anim_FiringPin', 'Anim_Hammer', 'Anim_RecoilSpring_L', 'Anim_RecoilSpring_R', 'Anim_Trigger'],
+        reload: ['Anim_MagRelease'],
+        magazines: {
+          25: ['P90-MAG-25.glb', 'P90_Mag_025rd'],
+          30: ['P90-MAG-30.glb', 'P90_Mag_030rd'],
+          35: ['P90-MAG-35.glb', 'P90_Mag_035rd'],
+          40: ['P90-MAG-40.glb', 'P90_Mag_040rd'],
+          50: ['P90-MAG-50.glb', 'P90_Mag_050rd'],
+          60: ['P90-MAG-60.glb', 'P90_Mag_060rd'],
+          90: ['P90-MAG-90.glb', 'P90_Mag_090rd'],
+          100: ['P90-MAG-100-Drum.glb', 'P90_Mag_100rd']
+        }
+      },
+      m24: {
+        folder: 'M24', body: 'M24-Body.glb', root: 'M24_Core_Root',
+        muzzle: 'M24_DefBrl_Socket_Muzzle', rig: 'sr_l115', defaultMag: 5,
+        fire: ['Anim_FiringPinAction.001', 'Anim_TriggerAction.001'],
+        bolt: ['Anim_BoltGroupAction', 'Anim_BoltHandleAction', 'Anim_Extractor'],
+        reload: ['Anim_MagRelease'],
+        magazines: {
+          5: ['M24-MAG-5.glb', 'M24_Mag_05rd'],
+          8: ['M24-MAG-8.glb', 'M24_Mag_08rd'],
+          10: ['M24-MAG-10.glb', 'M24_Mag_10rd'],
+          12: ['M24-MAG-12.glb', 'M24_Mag_12rd'],
+          20: ['M24-MAG-20.glb', 'M24_Mag_20rd']
+        }
+      }
+    };
+    const integratedAssetPromises = new Map();
+    function updateIntegratedMagazine(group, ammoCount) {
+      const state = group?.userData?.integratedMagazineState;
+      if (!state) return;
+      const ammo = Math.max(0, Math.min(state.capacity, Math.floor(Number(ammoCount) || 0)));
+      state.rounds.forEach((round, index) => { round.visible = index < ammo; });
+    }
+    function loadIntegratedWeaponAsset(folder, file) {
+      const key = `${folder}/${file}`;
+      if (!integratedAssetPromises.has(key)) {
+        const url = new URL(`./GLB/${key}`, import.meta.url);
+        const promise = new GLTFLoader().loadAsync(url.href)
+          .then((asset) => validateAugAsset(asset, `Weapon asset ${key}`))
+          .catch((error) => {
+            integratedAssetPromises.delete(key);
+            throw error;
+          });
+        integratedAssetPromises.set(key, promise);
+      }
+      return integratedAssetPromises.get(key);
+    }
+    function cloneIntegratedWeaponAsset(asset, rootName, label, isLite) {
+      const source = asset.scene.getObjectByName(rootName);
+      if (!source) throw new Error(`${label} is missing model root "${rootName}".`);
+      const model = source.clone(true);
+      model.position.set(0, 0, 0);
+      model.rotation.set(0, 0, 0);
+      model.traverse((node) => {
+        if (!node.isMesh) return;
+        node.userData.sharedAssetResource = true;
+        node.castShadow = !isLite;
+        node.receiveShadow = true;
+      });
+      return model;
+    }
+    function createIntegratedWeaponModel(weaponId, weapon, isLite) {
+      const spec = integratedWeaponModels[weaponId];
+      const fallback = createProceduralWeaponModel(weaponId, true);
+      const magGroup = fallback.userData.magGroup;
+      const boltGroup = fallback.userData.boltGroup;
+      const flashMesh = fallback.userData.flashMesh;
+      fallback.remove(magGroup, boltGroup, flashMesh);
+
+      const group = new THREE.Group();
+      group.add(fallback, magGroup, boltGroup, flashMesh);
+      const stats = getWeaponStats(weaponId);
+      const capacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || spec.defaultMag);
+      group.userData = {
+        weaponId,
+        weaponSlot: weapon.slot,
+        integratedWeapon: true,
+        integratedRpm: weapon.rpm || 600,
+        integratedManualBolt: !!spec.bolt?.length,
+        integratedFireAnimations: spec.fire,
+        integratedBoltAnimations: spec.bolt || [],
+        integratedReloadAnimations: spec.reload || [],
+        magGroup,
+        boltGroup,
+        flashMesh,
+        muzzle: new THREE.Vector3(0, 0.035, -0.65),
+        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        flashMul: stats.flashMul || 1
+      };
+      GA.rig(group, weaponId, weapon, spec.rig, isLite);
+
+      loadIntegratedWeaponAsset(spec.folder, spec.body).then(async (asset) => {
+        if (group.userData.disposed) return;
+        const core = cloneIntegratedWeaponAsset(asset, spec.root, weaponId, isLite);
+        core.rotation.y = Math.PI / 2;
+        group.add(core);
+        group.userData.integratedCore = core;
+
+        const muzzleSocket = core.getObjectByName(spec.muzzle);
+        if (!muzzleSocket) throw new Error(`${weaponId} model is missing muzzle socket "${spec.muzzle}".`);
+        group.userData.shotOrigin = muzzleSocket;
+        group.userData.shotChamber = core.getObjectByName('Socket_Chamber');
+        core.updateWorldMatrix(true, true);
+        group.updateWorldMatrix(true, false);
+        muzzleSocket.getWorldPosition(group.userData.muzzle);
+        group.worldToLocal(group.userData.muzzle);
+        flashMesh.position.copy(group.userData.muzzle).add(new THREE.Vector3(0, 0, -0.06));
+        fallback.visible = false;
+        boltGroup.clear();
+        boltGroup.visible = false;
+
+        const mixer = new THREE.AnimationMixer(core);
+        group.userData.weaponMixer = mixer;
+        const clips = new Map(asset.animations.map((clip) => [clip.name, clip]));
+        const requiredClips = [...spec.fire, ...(spec.bolt || []), ...(spec.reload || [])];
+        const missingClip = requiredClips.find((name) => !clips.has(name));
+        if (missingClip) throw new Error(`${weaponId} model is missing animation "${missingClip}".`);
+        group.userData.integratedActions = Object.fromEntries(
+          requiredClips.map((name) => [name, mixer.clipAction(clips.get(name))])
+        );
+
+        const magazineInfo = spec.magazines?.[capacity] || spec.magazines?.[spec.defaultMag];
+        if (magazineInfo) {
+          const magazineSocket = core.getObjectByName('Socket_Magazine');
+          if (!magazineSocket) throw new Error(`${weaponId} model is missing Socket_Magazine.`);
+          const magazineAsset = await loadIntegratedWeaponAsset(spec.folder, magazineInfo[0]);
+          if (group.userData.disposed) return;
+          const magazine = cloneIntegratedWeaponAsset(magazineAsset, magazineInfo[1], `${weaponId} magazine`, isLite);
+          const oldParent = magGroup.parent;
+          if (oldParent) oldParent.remove(magGroup);
+          magGroup.clear();
+          magGroup.position.set(0, 0, 0);
+          magGroup.rotation.set(0, 0, 0);
+          magGroup.scale.set(1, 1, 1);
+          magGroup.add(magazine);
+          magazineSocket.add(magGroup);
+          group.userData.integratedMagazine = magazine;
+          const rounds = [];
+          magazine.traverse((node) => {
+            const match = node.name?.match(/VisRound_(\d+)$/);
+            if (match) rounds.push({ node, index: Number(match[1]) });
+          });
+          rounds.sort((a, b) => a.index - b.index);
+          group.userData.integratedMagazineState = {
+            capacity,
+            rounds: rounds.map((round) => round.node)
+          };
+          updateIntegratedMagazine(group, group.userData.lastAmmo ?? capacity);
+        } else {
+          magGroup.clear();
+          magGroup.visible = false;
+        }
+      }).catch((error) => {
+        if (!group.userData.disposed) console.error(`${weaponId} GLB integration failed:`, error);
+      });
+      return group;
+    }
+
+    function createWeaponModel(wid0, lite = false) {
+      const weapon = WEAPONS[wid0];
+      if (integratedWeaponModels[wid0]) return createIntegratedWeaponModel(wid0, weapon, lite);
+      if (wid0 === 'p_deagle') return createDeagleWeaponModel(wid0, weapon, lite);
+      if (wid0 === 'p_glock' || wid0 === 'dual_glock' || weapon?.model === 'p_glock') return createGlockWeaponModel(wid0, weapon, lite);
+      if (wid0 === 'p_usp' || weapon?.model === 'p_usp') return createUspWeaponModel(wid0, weapon, lite);
+      if (wid0 === 'sr_l115') return createL115WeaponModel(wid0, weapon, lite);
+      if (wid0 === 'thompson' || weapon?.model === 'smg_thm') return createThompsonWeaponModel(wid0, weapon, lite);
+      if (wid0 === 'smg_kriss' || wid0 === 'vector' || wid0 === 'vector_dual') return createVectorWeaponModel(wid0, weapon, lite);
+      if (wid0 === 'lmg_mk46') return createMk48WeaponModel(wid0, weapon, lite);
+      if (wid0 === 'ak47' || weapon?.model === 'ar_ak') return createAk47WeaponModel(wid0, weapon, lite);
+      if (wid0 === 'm4a1') return createM4A1WeaponModel(wid0, weapon, lite);
+      return createProceduralWeaponModel(wid0, lite);
+    }
+
+  return { GA, createWeaponModel, createAk47BulletVisual, updateWeaponAnimations:GA.updateWeaponAnimations, triggerWeaponAnimation:GA.triggerWeaponAnimation };
 }
