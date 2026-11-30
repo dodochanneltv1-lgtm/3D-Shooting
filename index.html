@@ -14,7 +14,21 @@
   <script src="./UxUi.js"></script>
 <script src="./new-weapons.js"></script>
 <script src="./new-attachments.js"></script>
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/" } }</script>
+<!-- Bump the asset version when deploying changes to these modules to bypass stale browser caches. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/",
+    "./Characters.js": "./Characters.js?v=20261130-1",
+    "./CharacterOuterwearCollection.js": "./CharacterOuterwearCollection.js?v=20261130-1",
+    "./CharacterBottomsCollection.js": "./CharacterBottomsCollection.js?v=20261130-1",
+    "./CharacterSkinCollection.js": "./CharacterSkinCollection.js?v=20261130-1",
+    "./WearableClothSystem.js": "./WearableClothSystem.js?v=20261130-1",
+    "./UnifiedVerletPants.js": "./UnifiedVerletPants.js?v=20261130-1"
+  }
+}
+</script>
 
   <script type="module">
     import * as THREE from 'three';
