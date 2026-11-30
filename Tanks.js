@@ -58,6 +58,7 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   const tanks = [];
   const shells = [];
   const effects = [];
+  const effectPool = [];
   const tracers = [];
   const debrisPieces = [];
   const stairRamps = options.stairRamps || Array.from(new Set(colliders.map((box) => box.stairRamp).filter(Boolean)));
@@ -72,6 +73,7 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   const fxGeometry = new THREE.SphereGeometry(0.2, 7, 5);
   let localActorId = null;
   let attachedCameraTank = null;
+  let pendingLocalSeat = null;
   let disposed = false;
   let lastInstrumentUpdate = 0;
   let lastScreenFeedUpdate = 0;
@@ -281,6 +283,7 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
       attachCameraHologram();
     }
     attachedCameraTank = tank;
+    pendingLocalSeat = { tankId: tank.id, seat, expiresAt: Date.now() + 1500 };
     return true;
   }
 
@@ -745,6 +748,7 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   }
 
   function respawnTank(tank) {
+    if (pendingLocalSeat?.tankId === tank.id) pendingLocalSeat = null;
     if (attachedCameraTank === tank) detachCamera();
     setTankLocalView(tank, false);
     const terrainHeight = options.groundHeightAt?.(tank.spawn.x, tank.spawn.z);
@@ -836,8 +840,9 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
       const effect = effects[i];
       effect.life -= step;
       if (effect.life <= 0) {
+        effect.mesh.visible = false;
         scene.remove(effect.mesh);
-        effect.material.dispose();
+        effectPool.push(effect);
         effects.splice(i, 1);
         continue;
       }
@@ -929,13 +934,14 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   function isTankSupportSurface(box) {
     const footprint = Math.min(box.maxX - box.minX, box.maxZ - box.minZ);
     const thickness = box.maxY - box.minY;
-    return thickness <= 0.75 && thickness <= footprint * 0.45;
+    if (thickness <= 0 || footprint < 4.0) return false;
+    return thickness <= 0.75 || (footprint >= 12 && thickness <= footprint * 0.45);
   }
 
   function getSuspensionTarget(tank, x, z) {
     const forwardX = Math.sin(tank.yaw), forwardZ = Math.cos(tank.yaw);
     const rightX = Math.cos(tank.yaw), rightZ = -Math.sin(tank.yaw);
-    const halfLength = TANK_LENGTH * 0.38, halfWidth = TANK_WIDTH * 0.34;
+    const halfLength = TANK_COLLISION_LENGTH * 0.44, halfWidth = TANK_WIDTH * 0.34;
     const points = [
       { forward: halfLength, side: -halfWidth },
       { forward: halfLength, side: halfWidth },
@@ -946,8 +952,12 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
       z: z + forwardZ * forward + rightZ * side
     }));
     const heights = points.map((point) => terrainHeightAt(point.x, point.z));
+    let centerHeight = terrainHeightAt(x, z);
     for (const box of colliders) {
       if (box.stairRamp || !isTankSupportSurface(box) || box.maxY > tank.pos.y + 1.25) continue;
+      if (x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ && box.maxY > centerHeight) {
+        centerHeight = box.maxY;
+      }
       for (let i = 0; i < points.length; i++) {
         const point = points[i];
         if (point.x >= box.minX && point.x <= box.maxX && point.z >= box.minZ && point.z <= box.maxZ
@@ -960,7 +970,7 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
     const left = (frontLeft + rearLeft) * 0.5;
     const right = (frontRight + rearRight) * 0.5;
     return {
-      y: (front + rear) * 0.5,
+      y: Math.max((front + rear) * 0.5, centerHeight - 0.15),
       pitch: THREE.MathUtils.clamp(Math.atan2(rear - front, halfLength * 2), -TANK_MAX_PITCH, TANK_MAX_PITCH),
       roll: THREE.MathUtils.clamp(Math.atan2(right - left, halfWidth * 2), -TANK_MAX_ROLL, TANK_MAX_ROLL)
     };
@@ -980,8 +990,8 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
     const y = springTo(tank.pos.y, tank.verticalVelocity, target.y, dt, 18);
     const pitch = springTo(tank.pitch, tank.pitchVelocity, target.pitch, dt, 15, true);
     const roll = springTo(tank.roll, tank.rollVelocity, target.roll, dt, 14, true);
-    tank.pos.y = y.value;
-    tank.verticalVelocity = y.velocity;
+    tank.pos.y = Math.max(y.value, target.y - 0.12);
+    tank.verticalVelocity = tank.pos.y > y.value ? Math.max(0, y.velocity) : y.velocity;
     tank.pitch = THREE.MathUtils.clamp(pitch.value, -TANK_MAX_PITCH, TANK_MAX_PITCH);
     tank.pitchVelocity = pitch.velocity;
     tank.roll = THREE.MathUtils.clamp(roll.value, -TANK_MAX_ROLL, TANK_MAX_ROLL);
@@ -1020,11 +1030,12 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
     const cos = Math.cos(tank.yaw), sin = Math.sin(tank.yaw);
     const halfTankX = TANK_COLLISION_WIDTH * 0.5, halfTankZ = TANK_COLLISION_LENGTH * 0.5;
     const supportPoints = getTankSupportPoints(tank, x, z);
-    const supportedRamp = stairRamps.find((ramp) => rampSupportsTank(ramp, supportPoints));
+    const supportedRamps = stairRamps.filter((ramp) => rampSupportsTank(ramp, supportPoints));
     return colliders.some((box) => {
       if (box.stairRamp && rampSupportsTank(box.stairRamp, supportPoints)) return false;
-      if (supportedRamp && !box.stairRamp && isRampLandingBox(supportedRamp, box, x, z)) return false;
-      if (box.maxY <= y + 0.15 || box.minY >= y + 2.7) return false;
+      if (!box.stairRamp && supportedRamps.some((ramp) => isRampLandingBox(ramp, box, x, z))) return false;
+      const stepClearance = isTankSupportSurface(box) ? 0.42 : 0.25;
+      if (box.maxY <= y + stepClearance || box.minY >= y + 2.7) return false;
       const halfBoxX = (box.maxX - box.minX) * 0.5;
       const halfBoxZ = (box.maxZ - box.minZ) * 0.5;
       const dx = x - (box.minX + box.maxX) * 0.5;
@@ -1037,9 +1048,13 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   }
 
   function spawnEffect(position, color, velocity, life, scale) {
-    if (effects.length >= 100) return;
-    const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
-    const mesh = new THREE.Mesh(fxGeometry, material);
+    if (effects.length >= 48) return;
+    const pooled = effectPool.pop();
+    const material = pooled ? pooled.material : new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, depthWrite: false });
+    const mesh = pooled ? pooled.mesh : new THREE.Mesh(fxGeometry, material);
+    material.color.setHex(color);
+    material.opacity = 0.8;
+    mesh.visible = true;
     mesh.position.copy(position);
     mesh.scale.setScalar(scale);
     scene.add(mesh);
@@ -1060,7 +1075,8 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   }
 
   function spawnExplosion(position, radius, source) {
-    for (let i = 0; i < 32; i++) {
+    const count = effects.length > 24 ? 8 : 14;
+    for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 3 + Math.random() * 15;
       spawnEffect(
@@ -1335,14 +1351,20 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
         if (Math.abs(tank.speed) < 0.04) tank.speed = 0;
       }
       const turnScale = 0.26 + Math.min(1, Math.abs(tank.speed) / 8) * 0.44;
+      const prevYaw = tank.yaw;
       tank.yaw -= steer * turnScale * (tank.speed < -0.1 ? -1 : 1) * step;
-      const moveX = Math.sin(tank.yaw) * tank.speed * step;
-      const moveZ = Math.cos(tank.yaw) * tank.speed * step;
       const canMoveTo = (x, z) => {
         if (Math.abs(x) >= 490 || Math.abs(z) >= 490) return null;
         const target = getSuspensionTarget(tank, x, z);
         return hasWorldCollision(tank, x, z, target.y) ? null : target;
       };
+      if (steer && !canMoveTo(tank.pos.x, tank.pos.z)) {
+        const rotatedYaw = tank.yaw;
+        tank.yaw = prevYaw;
+        if (!canMoveTo(tank.pos.x, tank.pos.z)) tank.yaw = rotatedYaw;
+      }
+      const moveX = Math.sin(tank.yaw) * tank.speed * step;
+      const moveZ = Math.cos(tank.yaw) * tank.speed * step;
       let nextX = tank.pos.x + moveX;
       let nextZ = tank.pos.z + moveZ;
       let suspensionTarget = !tank.destroyed ? canMoveTo(nextX, nextZ) : null;
@@ -1463,6 +1485,26 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
       tank.machineGunnerId = !destroyed && typeof state.machineGunnerId === 'string' && state.machineGunnerId
         ? state.machineGunnerId
         : null;
+      if (pendingLocalSeat && pendingLocalSeat.tankId === tank.id) {
+        if (destroyed || Date.now() >= pendingLocalSeat.expiresAt) {
+          pendingLocalSeat = null;
+        } else if (localActorId) {
+          const remoteSeat = tank.driverId === localActorId ? 'driver'
+            : tank.gunnerId === localActorId ? 'gunner'
+              : tank.machineGunnerId === localActorId ? 'machineGunner' : null;
+          if (remoteSeat === pendingLocalSeat.seat) {
+            pendingLocalSeat = null;
+          } else {
+            if (remoteSeat) setSeatOccupant(tank, remoteSeat, null);
+            const targetOccupant = getSeatOccupant(tank, pendingLocalSeat.seat);
+            if (!targetOccupant || targetOccupant === localActorId) {
+              setSeatOccupant(tank, pendingLocalSeat.seat, localActorId);
+            } else {
+              pendingLocalSeat = null;
+            }
+          }
+        }
+      }
       tank.driverTeam = typeof state.driverTeam === 'string' ? state.driverTeam : tank.team;
       tank.turretYaw = Number.isFinite(state.turretYaw) ? state.turretYaw : 0;
       tank.gunPitch = Number.isFinite(state.gunPitch) ? state.gunPitch : 0;
@@ -1485,8 +1527,28 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
       tank.machineGunOrigin = Array.isArray(state.machineGunOrigin) ? state.machineGunOrigin : tank.machineGunOrigin;
       tank.machineGunEnd = Array.isArray(state.machineGunEnd) ? state.machineGunEnd : tank.machineGunEnd;
       updateTankTransform(tank);
-      setTankLocalView(tank, Boolean(!destroyed && localActorId
-        && [tank.driverId, tank.gunnerId, tank.machineGunnerId].includes(localActorId)));
+      const localSeatRole = !destroyed && localActorId
+        ? (tank.driverId === localActorId ? 'driver'
+          : tank.gunnerId === localActorId ? 'gunner'
+            : tank.machineGunnerId === localActorId ? 'machineGunner' : null)
+        : null;
+      if (localSeatRole) {
+        tank.cameraSeat = localSeatRole;
+        setTankLocalView(tank, true);
+        if (options.camera && !isCameraAttached(tank)) {
+          const node = getCameraNode(tank, localSeatRole);
+          if (node) {
+            node.add(options.camera);
+            options.camera.position.set(0, 0, 0);
+            options.camera.rotation.set(0, 0, 0);
+            attachCameraHologram();
+            attachedCameraTank = tank;
+          }
+        }
+      } else {
+        if (attachedCameraTank === tank) detachCamera();
+        setTankLocalView(tank, false);
+      }
       tank.root.visible = !destroyed;
       if (!wasDestroyed && destroyed) {
         tank.speed = 0;
@@ -1634,6 +1696,7 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
     setSeatOccupant(candidate, candidateSeat, actorId);
     candidate.driverTeam = team || candidate.team;
     candidate.cameraSeat = candidateSeat;
+    pendingLocalSeat = { tankId: candidate.id, seat: candidateSeat, expiresAt: Date.now() + 1500 };
     return candidate;
   }
 
@@ -1656,13 +1719,16 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
 
   function getExitPosition(tank) {
     const side = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), tank.yaw);
-    return tank.pos.clone().addScaledVector(side, TANK_WIDTH * 0.5 + 1.4);
+    const pos = tank.pos.clone().addScaledVector(side, TANK_WIDTH * 0.5 + 1.4);
+    pos.y = Math.max(pos.y, sampleGroundHeight(pos.x, pos.z, pos.y + 1.0));
+    return pos;
   }
 
   function exitTank(actorId, force = false) {
     const info = findActorTank(actorId);
     if (!info || (!force && Math.abs(info.tank.speed) > 2.2)) return null;
     const tank = info.tank;
+    if (pendingLocalSeat?.tankId === tank.id) pendingLocalSeat = null;
     if (attachedCameraTank === tank) detachCamera();
     setTankLocalView(tank, false);
     setSeatOccupant(tank, info.seat, null);
@@ -1929,6 +1995,8 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
       scene.remove(effect.mesh);
       effect.material.dispose();
     }
+    for (const effect of effectPool) effect.material.dispose();
+    effectPool.length = 0;
     gltf.scene.traverse((object) => {
       if (!object.isMesh) return;
       object.geometry.dispose();

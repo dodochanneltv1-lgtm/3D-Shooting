@@ -322,12 +322,14 @@ export function buildMap1(scene, ctx = {}) {
     visual.userData.st = 1;
     scene.add(visual);
 
-    const st = Math.max(8, Math.ceil(th / 0.28)), sh = th / st, sd = len / st;
+    const st = Math.max(8, Math.ceil(Math.abs(th) / 0.28)), sh = th / st, sd = len / st;
     for (let i = 0; i < st; i++) {
       const h = (i + 1) * sh, off = dir * (i + 0.5) * sd;
       const rx = ax === 'x' ? x + off : x, rz = ax === 'z' ? zs + off : zs;
       const rw = ax === 'z' ? w : sd + 0.06, rd = ax === 'z' ? sd + 0.06 : w;
-      colliders.push({ minX: rx - rw / 2, maxX: rx + rw / 2, minY: ys, maxY: ys + h, minZ: rz - rd / 2, maxZ: rz + rd / 2, stairRamp: ramp });
+      const topY = ys + h;
+      const botY = th >= 0 ? ys : Math.min(ys + th, topY - 0.36);
+      colliders.push({ minX: rx - rw / 2, maxX: rx + rw / 2, minY: botY, maxY: topY, minZ: rz - rd / 2, maxZ: rz + rd / 2, stairRamp: ramp });
     }
     return ramp;
   }
@@ -952,7 +954,8 @@ export function buildMap1(scene, ctx = {}) {
   }
 
   function spawnFragments(origin, mat, count = 8, speed = 12) {
-    for (let i = 0; i < count && localDebris.length < 160; i++) {
+    const limit = Math.min(count, 6);
+    for (let i = 0; i < limit && localDebris.length < 48; i++) {
       const m = new THREE.Mesh(debrisGeo, mat);
       m.position.copy(origin).add(new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.4 + Math.random(), (Math.random() - 0.5) * 1.4));
       m.scale.set(0.6 + Math.random(), 0.5 + Math.random() * 0.8, 0.6 + Math.random());
@@ -1096,6 +1099,7 @@ export function buildMap1(scene, ctx = {}) {
     // Refine only struck chunks so the crater shape matches its collision height.
     if (center.y < 1.0) {
       const cr = Math.min(10.5, radius * 0.82), depth = Math.min(2.2, maxDmg / 320);
+      if (craters.length >= 24) craters.shift();
       craters.push({ x: center.x, z: center.z, r: cr, depth });
       for (const ch of terrainChunks) {
         if (Math.abs(ch.userData.cx - center.x) > CH_W * 0.5 + cr || Math.abs(ch.userData.cz - center.z) > CH_D * 0.5 + cr) continue;
