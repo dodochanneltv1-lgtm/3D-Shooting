@@ -1,0 +1,121 @@
+{
+  "model": "Tank",
+  "units": "meters",
+  "fps": 24,
+  "axes": {
+    "forward": "+Z",
+    "left": "+X",
+    "up": "+Y"
+  },
+  "drive_reference_speed_mps": 0.4129,
+  "hint": "Drive clip timeScale = actualSpeed / drive_reference_speed_mps",
+  "key_nodes": {
+    "turret_yaw": "Turret (rotate Y)",
+    "gun_pitch": "Gun_Pivot (rotate X, negative = up)",
+    "gun_recoil": "Gun_Recoil",
+    "muzzle_spawn": "Muzzle_Point",
+    "muzzle_flash": "Muzzle_Flash",
+    "shell_eject": "Shell_Eject_Point",
+    "exhaust": [
+      "Exhaust_Point_L",
+      "Exhaust_Point_R"
+    ],
+    "wheels": "Wheel_Road_[L|R]_[1-6], Sprocket_[L|R], Idler_[L|R], Roller_[L|R]_[1-3] (rotate X)",
+    "hatches": [
+      "Engine_Hatch",
+      "Driver_Hatch",
+      "Cupola_Hatch"
+    ],
+    "fps_cameras": {
+      "driver": "Cam_Driver (ลูกของ Interior_Hull)",
+      "gunner": "Cam_Gunner (ลูกของ Interior_Turret -> หมุนตามป้อม)",
+      "commander": "Cam_Commander (ในป้อมผู้บัญชาการ มีช่องมองรอบตัว)",
+      "usage": "camNode.add(camera); camera.position.set(0,0,0); camera.rotation.set(0,0,0)",
+      "seat_switch": {
+        "Numpad1": "driver",
+        "Numpad2": "gunner",
+        "Numpad3": "commander"
+      }
+    },
+    "interior_groups": [
+      "Interior_Hull",
+      "Interior_Turret"
+    ],
+    "screens": [
+      "Screen_Driver_Main",
+      "Screen_Driver_Left",
+      "Screen_Driver_Right",
+      "Screen_Gunner_Sight",
+      "Screen_Gunner_Status",
+      "Screen_Commander_Map"
+    ],
+    "gauges_animated": [
+      "Gauge_Speed_Needle",
+      "Gauge_RPM_Needle"
+    ],
+    "engine_parts": [
+      "Engine_Fan",
+      "Engine_Flywheel",
+      "Engine_Core"
+    ]
+  },
+  "files": {
+    "Tank_Full.glb": [
+      "Idle",
+      "Drive",
+      "Engine_Run",
+      "Fire",
+      "Hatches_Open",
+      "Turret_Rotate",
+      "Gun_Elevate"
+    ],
+    "Tank_Full_NoInterior.glb": [
+      "Idle",
+      "Drive",
+      "Engine_Run",
+      "Fire",
+      "Hatches_Open",
+      "Turret_Rotate",
+      "Gun_Elevate"
+    ],
+    "Tank_Interior.glb": [
+      "Idle",
+      "Drive",
+      "Engine_Run"
+    ],
+    "Tank_Hull.glb": [
+      "Hatches_Open"
+    ],
+    "Tank_Turret.glb": [
+      "Idle",
+      "Hatches_Open",
+      "Turret_Rotate",
+      "Gun_Elevate",
+      "Fire"
+    ],
+    "Tank_Gun.glb": [
+      "Gun_Elevate",
+      "Fire"
+    ],
+    "Tank_Shell.glb": [
+      "Spin"
+    ],
+    "Tank_Engine.glb": [
+      "Idle",
+      "Engine_Run"
+    ],
+    "Tank_Wheel_Road.glb": [
+      "Drive"
+    ],
+    "Tank_Wheel_Sprocket.glb": [
+      "Drive"
+    ],
+    "Tank_Wheel_Idler.glb": [
+      "Drive"
+    ],
+    "Tank_Wheel_Roller.glb": [
+      "Drive"
+    ],
+    "Tank_Track_Pad.glb": []
+  }
+}
