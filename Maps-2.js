@@ -418,7 +418,12 @@ export function buildMap2(scene, ctx = {}) {
       }
     } finally {
       activeWallDestructible = previousWallDestructible;
-      if (wallDestructible.meshes.length) destructibles.push(wallDestructible);
+      if (wallDestructible.meshes.length) {
+        destructibles.push(wallDestructible);
+        if (activeStructure && y <= activeStructure.baseY + 0.5) {
+          activeStructure.baseWalls.push(wallDestructible);
+        }
+      }
     }
   }
 
@@ -453,6 +458,7 @@ export function buildMap2(scene, ctx = {}) {
       navNodes: [],
       stairRamps: [],
       lights: [],
+      baseWalls: [],
       destroyed: false
     };
     structures.push(structure);
@@ -1489,6 +1495,27 @@ export function buildMap2(scene, ctx = {}) {
     requestAnimationFrame(tick);
   }
 
+  function collapseStructure(structure, center, maxDmg) {
+    if (!structure || structure.destroyed) return;
+    structure.destroyed = true;
+    scene.traverse(object => {
+      if (object.userData.structureId === structure.id) object.visible = false;
+    });
+    disableBoxes(structure.boxes);
+    for (const nodeIndex of structure.navNodes) {
+      const node = navNodes[nodeIndex];
+      for (const neighborIndex of node.neighbors) {
+        const neighbor = navNodes[neighborIndex];
+        if (neighbor) neighbor.neighbors = neighbor.neighbors.filter(index => index !== nodeIndex);
+      }
+      node.neighbors.length = 0;
+    }
+    for (const ramp of structure.stairRamps) ramp.disabled = true;
+    for (const opening of windowOpenings) if (opening.structureId === structure.id) opening.disabled = true;
+    for (const light of structure.lights) light.visible = false;
+    spawnCollapseRubble(structure, center, Math.min(18, maxDmg * 0.02));
+  }
+
   function applyExplosion(center, radius = 10, maxDmg = 650) {
     for (const structure of structures) {
       if (structure.destroyed) continue;
@@ -1500,25 +1527,10 @@ export function buildMap2(scene, ctx = {}) {
       if (distance > radius + 5) continue;
       structure.hp -= maxDmg * Math.max(0.2, 1 - distance / (radius + 5));
       if (structure.hp > 0) continue;
-      structure.destroyed = true;
-      scene.traverse(object => {
-        if (object.userData.structureId === structure.id) object.visible = false;
-      });
-      disableBoxes(structure.boxes);
-      for (const nodeIndex of structure.navNodes) {
-        const node = navNodes[nodeIndex];
-        for (const neighborIndex of node.neighbors) {
-          const neighbor = navNodes[neighborIndex];
-          if (neighbor) neighbor.neighbors = neighbor.neighbors.filter(index => index !== nodeIndex);
-        }
-        node.neighbors.length = 0;
-      }
-      for (const ramp of structure.stairRamps) ramp.disabled = true;
-      for (const opening of windowOpenings) if (opening.structureId === structure.id) opening.disabled = true;
-      for (const light of structure.lights) light.visible = false;
-      spawnCollapseRubble(structure, center, Math.min(18, maxDmg * 0.02));
+      collapseStructure(structure, center, maxDmg);
     }
 
+    const affectedStructures = new Set();
     for (const destructible of destructibles) {
       if (destructible.destroyed || destructible.structure?.destroyed) continue;
       const distance = destructible.center.distanceTo(center);
@@ -1528,6 +1540,12 @@ export function buildMap2(scene, ctx = {}) {
       destructible.destroyed = true;
       for (const mesh of destructible.meshes) mesh.visible = false;
       disableBoxes(destructible.boxes);
+      if (destructible.structure && !destructible.structure.destroyed) affectedStructures.add(destructible.structure);
+    }
+    for (const structure of affectedStructures) {
+      if (structure.baseWalls?.length && structure.baseWalls.every(w => w.destroyed)) {
+        collapseStructure(structure, center, maxDmg);
+      }
     }
   }
 
@@ -1552,7 +1570,8 @@ export function buildMap2(scene, ctx = {}) {
     regions,
     tankSpawnPoints,
     groundHeightAt,
-    applyExplosion
+    applyExplosion,
+    applyExplosionDamage: applyExplosion
   };
 }
 

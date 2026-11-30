@@ -406,7 +406,7 @@ export function buildMap1(scene, ctx = {}) {
       grp.userData.structureId = activeStructure.id;
       ruinedGrp.userData.structureId = activeStructure.id;
     }
-    destructibles.push({
+    const wallDestructible = {
       group: grp,
       ruinedMesh: ruinedGrp,
       center: new THREE.Vector3(cx, y + h * 0.5, cz),
@@ -416,7 +416,11 @@ export function buildMap1(scene, ctx = {}) {
       structure: activeStructure,
       type: 'wall',
       rubbleSpec: { x: cx, y, z: cz, width: dir === 'x' ? len * 0.78 : Math.max(1.6, th * 2), depth: dir === 'z' ? len * 0.78 : Math.max(1.6, th * 2), count: 8 }
-    });
+    };
+    destructibles.push(wallDestructible);
+    if (activeStructure && y <= activeStructure.baseY + 0.5) {
+      activeStructure.baseWalls.push(wallDestructible);
+    }
   }
 
   function addInteriorLight(x, y, z, color = 0xffd2a1, intensity = 1.6, dist = 24) {
@@ -444,6 +448,7 @@ export function buildMap1(scene, ctx = {}) {
       navNodes: [],
       stairRamps: [],
       lights: [],
+      baseWalls: [],
       destroyed: false
     };
     structures.push(structure);
@@ -1095,6 +1100,36 @@ export function buildMap1(scene, ctx = {}) {
     ch.geometry.computeBoundingSphere();
   }
 
+  function collapseStructure(structure, center, maxDmg) {
+    if (!structure || structure.destroyed) return;
+    structure.destroyed = true;
+    scene.traverse(object => {
+      if (object.userData.structureId === structure.id) object.visible = false;
+    });
+    disableBoxes(structure.boxes);
+    for (const nodeIndex of structure.navNodes) {
+      const node = navNodes[nodeIndex];
+      for (const neighborIndex of node.neighbors) {
+        const neighbor = navNodes[neighborIndex];
+        if (neighbor) neighbor.neighbors = neighbor.neighbors.filter(index => index !== nodeIndex);
+      }
+      node.neighbors.length = 0;
+    }
+    for (const ramp of structure.stairRamps) ramp.disabled = true;
+    for (const opening of windowOpenings) if (opening.structureId === structure.id) opening.disabled = true;
+    for (const light of structure.lights) light.visible = false;
+    addRubblePieces(
+      scene, structure.center.x, structure.baseY, structure.center.z,
+      structure.width, structure.depth, Math.min(30, 12 + structure.height),
+      structure.height, center, Math.min(18, maxDmg * 0.02),
+      structure.baseY > 2.2 ? structure.baseY : 0
+    );
+    spawnFragments(
+      new THREE.Vector3(structure.center.x, structure.baseY + structure.height * 0.35, structure.center.z),
+      mats.rubbleMats[0], 16, 8
+    );
+  }
+
   function applyExplosion(center, radius = 10, maxDmg = 650) {
     // Refine only struck chunks so the crater shape matches its collision height.
     if (center.y < 1.0) {
@@ -1118,35 +1153,11 @@ export function buildMap1(scene, ctx = {}) {
       if (distance > radius + 5) continue;
       structure.hp -= maxDmg * Math.max(0.2, 1 - distance / (radius + 5));
       if (structure.hp > 0) continue;
-      structure.destroyed = true;
-      scene.traverse(object => {
-        if (object.userData.structureId === structure.id) object.visible = false;
-      });
-      disableBoxes(structure.boxes);
-      for (const nodeIndex of structure.navNodes) {
-        const node = navNodes[nodeIndex];
-        for (const neighborIndex of node.neighbors) {
-          const neighbor = navNodes[neighborIndex];
-          if (neighbor) neighbor.neighbors = neighbor.neighbors.filter(index => index !== nodeIndex);
-        }
-        node.neighbors.length = 0;
-      }
-      for (const ramp of structure.stairRamps) ramp.disabled = true;
-      for (const opening of windowOpenings) if (opening.structureId === structure.id) opening.disabled = true;
-      for (const light of structure.lights) light.visible = false;
-      addRubblePieces(
-        scene, structure.center.x, structure.baseY, structure.center.z,
-        structure.width, structure.depth, Math.min(30, 12 + structure.height),
-        structure.height, center, Math.min(18, maxDmg * 0.02),
-        structure.baseY > 2.2 ? structure.baseY : 0
-      );
-      spawnFragments(
-        new THREE.Vector3(structure.center.x, structure.baseY + structure.height * 0.35, structure.center.z),
-        mats.rubbleMats[0], 16, 8
-      );
+      collapseStructure(structure, center, maxDmg);
     }
 
     // 2. ทำลายผนังอาคาร / สะพาน / คอนเทนเนอร์ / ซากรถ ตามสัดส่วนแรงระเบิด
+    const affectedStructures = new Set();
     for (const d of destructibles) {
       if (d.destroyed || d.structure?.destroyed) continue;
       const dist = d.center.distanceTo(center);
@@ -1166,6 +1177,12 @@ export function buildMap1(scene, ctx = {}) {
         }
         disableBoxes(d.boxes);
         spawnFragments(d.center, d.type === 'wall' ? mats.rubbleMats[0] : mats.rubbleMats[1], 10, 14);
+        if (d.structure && !d.structure.destroyed) affectedStructures.add(d.structure);
+      }
+    }
+    for (const structure of affectedStructures) {
+      if (structure.baseWalls?.length && structure.baseWalls.every(w => w.destroyed)) {
+        collapseStructure(structure, center, maxDmg);
       }
     }
 
@@ -1206,7 +1223,8 @@ export function buildMap1(scene, ctx = {}) {
     supplyPoints,
     tankSpawnPoints,
     heightAt,
-    applyExplosion
+    applyExplosion,
+    applyExplosionDamage: applyExplosion
   };
 }
 

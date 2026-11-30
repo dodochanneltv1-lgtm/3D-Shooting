@@ -920,6 +920,7 @@
     function toggleCameraView(){
       if(!isPlaying||!player.alive)return;
       player.cameraView=player.cameraView==='first'?'third':'first';player.wallBlend=0;
+      if(tankSystem?.findActorTank(currentUser.uid))tankSystem.setThirdPersonView?.(player.cameraView==='third');
       if(playerAvatar)updatePlayerAvatar(0,performance.now());
       updateScopeUI();const button=document.getElementById('t-view');
       button.innerHTML=player.cameraView==='third'?'มุมมอง<br>บุคคล 1':'มุมมอง<br>บุคคล 3';
@@ -1240,6 +1241,7 @@
         else if(vel.y>0&&pos.y+h<=b.minY+0.25&&ny+h>=b.minY){ny=b.minY-h;vel.y=0;}
       }
       next.y=ny;
+      if(tankSystem?.resolveEntityCollision?.(next,vel,rad,h))og=true;
       next.x=Math.max(mapBounds.minX+1,Math.min(mapBounds.maxX-1,next.x));
       next.z=Math.max(mapBounds.minZ+1,Math.min(mapBounds.maxZ-1,next.z));
       pos.copy(next); return og;
@@ -1484,7 +1486,7 @@
           setTankAudio:(tank,isLocal)=>SFX.setTankAudio(tank,isLocal),
           setTankTurretAudio:(tank,turning,isLocal)=>SFX.setTankTurretAudio(tank,turning,isLocal),
           stopTankAudio:id=>SFX.stopTankAudio(id),
-          onWorldImpact:(pos,radius,maxDamage)=>{if(gameMode==='offline'||isHost)activeMapActions?.applyExplosion(pos,radius,maxDamage);},
+          onWorldImpact:(pos,radius,maxDamage)=>triggerMapExplosion(pos,radius,maxDamage),
           onExplosion:explosion=>handleTankExplosion(explosion)
         });
         if(token!==mapSwitchGeneration){nextTankSystem.dispose();return false;}
@@ -1667,8 +1669,38 @@
     // ===== ระบบแรงดีด (RECOIL) =====
     // กระสุนและจุดเล็งอ้างอิงแนวแกนลำกล้องจริง ส่วนแรงดีดจะขยับมุมกล้องและโมเดลปืน
     const RECOIL_SCALE=0.65,RECOIL_SOFT_CAP=0.4,SPREAD_BLOOM_CAP=0.04;
+    function getThirdPersonAimPoint(maxRange=150){
+      const camDir=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).normalize();
+      let hitDist=wallDist(camera.position,camDir,maxRange);
+      const endPos=camera.position.clone().addScaledVector(camDir,hitDist);
+      const tankHit=tankSystem?.raycast?.(camera.position,endPos);
+      if(tankHit&&tankHit.hitPoint){
+        const d=camera.position.distanceTo(tankHit.hitPoint);
+        if(d<hitDist)hitDist=d;
+      }
+      if(activeMapHeightAt&&camDir.y<-0.01){
+        const steps=18;
+        const stepLen=Math.min(hitDist,maxRange)/steps;
+        for(let i=1;i<=steps;i++){
+          const dist=i*stepLen;
+          const px=camera.position.x+camDir.x*dist,py=camera.position.y+camDir.y*dist,pz=camera.position.z+camDir.z*dist;
+          const gy=activeMapHeightAt(px,pz);
+          if(py<=gy){hitDist=Math.min(hitDist,dist);break;}
+        }
+      }
+      return camera.position.clone().addScaledVector(camDir,Math.max(4,hitDist));
+    }
     function getPlayerShotRay(gi,eye){
       const forward=new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion),muzzlePos=muzzleWorld(gi,eye,forward);
+      if(player.cameraView==='third'){
+        const muzzleBlocked=segBlocked(eye,muzzlePos);
+        const origin=(muzzleBlocked?eye.clone().addScaledVector(forward,0.35):muzzlePos.clone());
+        const aimPoint=getThirdPersonAimPoint(150);
+        const direction=aimPoint.sub(origin);
+        if(direction.lengthSq()<0.000001)direction.copy(forward);
+        direction.normalize();
+        return{muzzlePos:origin.clone(),origin,direction,aimDirection:direction.clone(),wallBlocked:false,wallRaised:false};
+      }
       const g=muzzleGun(gi);
       let direction=forward.clone();
       const shotOrigin=g?.userData.shotOrigin||g?.userData.ak47ShotOrigin||g?.userData.m4a1ShotOrigin||g?.userData.vectorShotOrigin||g?.userData.l115MuzzleSocket||g?.userData.mk48MuzzleSocket;
@@ -1858,7 +1890,8 @@
         return;
       }
       const baseFov=player.cameraView==='first'?(FIRST_PERSON_CAMERA[selectedCharacter.gender]||FIRST_PERSON_CAMERA.male).fov:settings.fov;
-      camera.fov=baseFov;
+      const inTank=!!tankSystem?.findActorTank(currentUser.uid);
+      camera.fov=(player.cameraView==='third'&&player.scoped&&!inTank)?Math.max(38,baseFov*0.72):baseFov;
       camera.far=getMapCameraFar();
       camera.updateProjectionMatrix();
     }
@@ -2292,6 +2325,16 @@
         requestAnimationFrame(step);})();
       blastShake=Math.max(blastShake,Math.max(0,1-player.pos.distanceTo(pos)/(r*3))*0.12);
     }
+    function triggerMapExplosion(pos,radius=10,maxDmg=650){
+      if(!pos||!activeMapActions?.applyExplosion)return;
+      if(gameMode==='online'&&!isHost)return;
+      activeMapActions.applyExplosion(pos,radius,maxDmg);
+      if(gameMode==='online'&&isHost&&currentRoomId){
+        const payload={pos:[Number(pos.x.toFixed(2)),Number(pos.y.toFixed(2)),Number(pos.z.toFixed(2))],radius:Number(radius)||10,maxDmg:Number(maxDmg)||650,ts:Date.now()};
+        sendEv({type:'mapExplosion',...payload});
+        push(ref(db,`rooms/${currentRoomId}/mapExplosions`),payload).catch(()=>{});
+      }
+    }
     function explodeGrenade(g){
       const w=WEAPONS[g.weaponId]; scene.remove(g.mesh);
       if(w.type==='frag'){
@@ -2299,7 +2342,7 @@
         if((isHost||isLocalSpecial())&&isOnlineBattleRoyale()&&carSystem)carSystem.applyExplosion(g.pos,w.radius,w.maxDmg,g.ownerId,g.ownerName);
         if(tankSystem&&(gameMode==='offline'||isHost))tankSystem.applyExplosion(g.pos,w.radius,w.maxDmg,{uid:g.ownerId,name:g.ownerName,team:g.team,allowFriendlyFire:isOnlineBattleRoyale()});
         for(const rg of ragdolls) applyImpulseToRagdoll(rg,g.pos,w.radius*1.45,12,0.45);
-        spawnDebris(g.pos,6,0.22,15);activeMapActions?.applyExplosion(g.pos,w.radius);
+        spawnDebris(g.pos,6,0.22,15);triggerMapExplosion(g.pos,w.radius,w.maxDmg||650);
         if(player.alive&&(areActorsHostile(currentUser.uid,player.team,g.ownerId,g.team)||g.ownerId===currentUser.uid)){const pc=player.pos.clone().add(new THREE.Vector3(0,1,0)),d=g.pos.distanceTo(pc);if(d<w.radius)applyDamageToLocalPlayer(Math.round(w.maxDmg*(1-d/w.radius)),g.ownerId,g.ownerName,g.weaponId,false,pc.sub(g.pos).normalize());}
         if(gameMode==='offline'||(gameMode==='online'&&isHost))for(const b of bots){if(!b.alive||!areActorsHostile(b.id,b.team,g.ownerId,g.team))continue;const bc=b.pos.clone().add(new THREE.Vector3(0,1,0)),d=g.pos.distanceTo(bc);if(d<w.radius)damageBot(b,Math.round(w.maxDmg*(1-d/w.radius)),g.ownerId,g.ownerName,g.weaponId,false,bc.sub(g.pos).normalize());}
       } else if(w.type==='smoke'){SFX.playNoise(0.8,1200,0.5,0.3,'lowpass',0,g.pos);spawnSmokeCloud(g.pos);}
@@ -3422,6 +3465,8 @@
           throwGrenade(new THREE.Vector3(...ev.pos),new THREE.Vector3(...ev.dir),ev.weaponId,ev.fromUid,ev.fromName,ev.team,ev.power||26);
         }else if(ev.type==='tankExplosion'&&Array.isArray(ev.pos)){
           renderTankExplosionVisual({pos:new THREE.Vector3(...ev.pos),radius:Number(ev.radius)||12,sourceTeam:ev.sourceTeam});
+        }else if(ev.type==='mapExplosion'&&Array.isArray(ev.pos)&&!isHost){
+          activeMapActions?.applyExplosion?.(new THREE.Vector3(...ev.pos),Number(ev.radius)||10,Number(ev.maxDmg)||650);
         }else if(ev.type==='hit'&&isHost&&bots.some(x=>x.id===ev.targetUid)){
           const target=bots.find(x=>x.id===ev.targetUid);
           damageBot(target,ev.dmg,ev.fromUid,ev.fromName,ev.weaponId,ev.headshot,ev.dir?new THREE.Vector3(...ev.dir):new THREE.Vector3(0,0,1),ev.hitPos?new THREE.Vector3(...ev.hitPos):null,ev.region||'torso',ev.armorPierce||0);
@@ -3450,6 +3495,18 @@
       clearTransientMatchObjects();
       try{if(!await setActiveMap(battleRoyale?'maps_2':m.mapId||'default',{reset:true,timeOfDay:m.timeOfDay})){onlineStartPending=false;return;}}
       catch(error){onlineStartPending=false;console.error('Online map load failed:',error);alert(`โหลดแผนที่ไม่สำเร็จ: ${error.message}`);return;}
+      if(!isHost&&currentRoomId&&activeMapActions?.applyExplosion){
+        try{
+          const expSnap=await get(ref(db,`rooms/${currentRoomId}/mapExplosions`));
+          const expMap=expSnap.val();
+          if(expMap){
+            const list=Object.values(expMap).sort((a,b)=>(a.ts||0)-(b.ts||0));
+            for(const exp of list){
+              if(Array.isArray(exp?.pos))activeMapActions.applyExplosion(new THREE.Vector3(...exp.pos),Number(exp.radius)||10,Number(exp.maxDmg)||650);
+            }
+          }
+        }catch(error){console.warn('Replay map explosions failed:',error);}
+      }
       onlineStartPending=false;onlineStarted=true;botAmmoMode=m.botAmmoMode==='unlimited'?'unlimited':'limited';deathmatchFinishing=false;
       offlineSubMode=battleRoyale?'permadeath':'tdm';matchDurationMin=deathmatch?DEATHMATCH_DURATION_MINUTES:battleRoyale?0:m.minutes||5;SCORE_LIMIT=m.scoreLimit||50;
       document.getElementById('room-screen').classList.add('hidden');clearAllRagdolls();spawnMapSupplyPickups(offlineSubMode);
@@ -4165,14 +4222,16 @@
           const started=await runTransaction(ref(db,`rooms/${currentRoomId}/meta`),meta=>{
             if(!meta)return meta;
             if(meta.state!=='waiting'){startIssue=`ห้อง${battleRoyale?'Battle Royale':'Deathmatch'} เปลี่ยนสถานะไปแล้ว`;return;}
-            return{...meta,state:'playing',mapId:battleRoyale?'maps_2':meta.mapId,startAt,matchId,vehicleSeed:battleRoyale?matchId:meta.vehicleSeed};
+            const nextMeta={...meta,state:'playing',startAt,matchId};
+            if(battleRoyale){nextMeta.mapId='maps_2';nextMeta.vehicleSeed=matchId;}
+            return nextMeta;
           });
           if(!started.committed){alert(startIssue||`เริ่ม${battleRoyale?'Battle Royale':'Deathmatch'}ไม่สำเร็จ`);return;}
         }else{
           const c=t=>Object.values(roomPlayers).filter(p=>p.team===t).length;if(!c('red')||!c('blue')){alert('ต้องมีผู้เล่นหรือบอทอย่างน้อย 1 คนในแต่ละทีมก่อนเริ่ม');return;}
           await update(ref(db,`rooms/${currentRoomId}/meta`),{state:'playing',startAt:Date.now()});
         }
-      }catch(error){showPickupToast(`เริ่มเกมออนไลน์ไม่สำเร็จ: ${error.message}`);}
+      }catch(error){console.error('Start online match failed:',error);alert(`เริ่มเกมออนไลน์ไม่สำเร็จ: ${error.message}`);}
       finally{roomStartPending=false;}
     };
     function reconcileOnlineBotCount(){
@@ -5144,10 +5203,10 @@
       let s=baseRate*(camera.fov/75)*sens;
       const tankSeat=tankSystem?.findActorTank(currentUser.uid);
       if(tankSeat?.seat==='gunner'){
-        s*=0.75/Math.max(1,tankSeat.tank.scopeZoom||1);
+        s*=0.45/Math.max(1,tankSeat.tank.scopeZoom||1);
       }else if(player.scoped&&!tankSeat){
         const zoom=player.slot<=2?Math.max(1,getCurrentScopeZoom()):1;
-        s*=zoom>1.05?(1/zoom):0.65;
+        s*=zoom>1.05?Math.min(0.6,0.5/Math.pow(zoom,1.12)):0.55;
       }
       return s;
     }
@@ -5406,7 +5465,9 @@
       if(!seat||!tankSystem.setCameraSeat(currentUser.uid,seat.seat)){tankSystem.exitTank(currentUser.uid,true);return false;}
       tankPreviousCameraView=player.cameraView;
       tankOccupiedId=tank.id;
-      player.cameraView='first';
+      const keepThird=tankPreviousCameraView==='third';
+      player.cameraView=keepThird?'third':'first';
+      tankSystem.setThirdPersonView?.(keepThird);
       const pose=tankSystem.getDriverCameraPose(tank);
       player.pos.copy(pose.pos);player.yaw=pose.yaw;player.pitch=pose.pitch;player.vel.set(0,0,0);player.onGround=true;
       if(gameMode==='online')lastNet=0;
@@ -5427,6 +5488,7 @@
       if(!current)return false;
       const exited=tankSystem.exitTank(currentUser.uid);
       if(!exited){showPickupToast('ชะลอรถถังให้หยุดก่อนลง');return true;}
+      tankSystem.setThirdPersonView?.(false);
       tankOccupiedId=null;
       player.pos.copy(exited.pos);
       const viewRotation=new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ');
@@ -5970,23 +6032,40 @@
           camera.rotation.order='YXZ';
           configurePlayerHeadCameraLayers(player.cameraView==='first',settings.firstPersonHair);
           if(tankSeat){
-            const pose=tankSystem.getDriverCameraPose(tankSeat.tank);
-            if(tankSystem.isCameraAttached(tankSeat.tank)){
+            if(player.cameraView==='third'){
+              if(tankSystem.isCameraAttached(tankSeat.tank))tankSystem.setThirdPersonView?.(true);
               camera.layers.set(0);
-              camera.parent.updateWorldMatrix(true,false);
-              camera.parent.getWorldQuaternion(tankCameraParentQuaternion);
-              tankCameraEuler.set(player.pitch,player.yaw,0,'YXZ');
-              tankCameraWorldQuaternion.setFromEuler(tankCameraEuler);
-              camera.quaternion.copy(tankCameraParentQuaternion.invert().multiply(tankCameraWorldQuaternion));
+              const pivot=tankSeat.tank.pos.clone().add(new THREE.Vector3(0,2.7,0));
+              const forward=new THREE.Vector3(-Math.sin(player.yaw)*Math.cos(player.pitch),Math.sin(player.pitch),-Math.cos(player.yaw)*Math.cos(player.pitch));
+              const desired=pivot.clone().addScaledVector(forward,-10.5);
+              const floorMin=(activeMapHeightAt?activeMapHeightAt(desired.x,desired.z):0)+0.65;
+              if(desired.y<floorMin)desired.y=floorMin;
+              const toCamera=desired.clone().sub(pivot),distance=Math.max(0.1,toCamera.length()),dir=toCamera.normalize();
+              const safeDistance=Math.max(2.2,wallDist(pivot,dir,distance)-0.25);
+              camera.position.copy(pivot).addScaledVector(dir,safeDistance);
+              camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;camera.rotation.z=0;
             }else{
-              camera.position.copy(pose.pos);camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;camera.rotation.z=0;
+              if(!tankSystem.isCameraAttached(tankSeat.tank))tankSystem.setThirdPersonView?.(false);
+              const pose=tankSystem.getDriverCameraPose(tankSeat.tank);
+              if(tankSystem.isCameraAttached(tankSeat.tank)){
+                camera.layers.set(0);
+                camera.parent.updateWorldMatrix(true,false);
+                camera.parent.getWorldQuaternion(tankCameraParentQuaternion);
+                tankCameraEuler.set(player.pitch,player.yaw,0,'YXZ');
+                tankCameraWorldQuaternion.setFromEuler(tankCameraEuler);
+                camera.quaternion.copy(tankCameraParentQuaternion.invert().multiply(tankCameraWorldQuaternion));
+              }else{
+                camera.position.copy(pose.pos);camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;camera.rotation.z=0;
+              }
             }
           }else if(player.cameraView==='third'){
             const forward=new THREE.Vector3(-Math.sin(player.yaw)*Math.cos(player.pitch),Math.sin(player.pitch),-Math.cos(player.yaw)*Math.cos(player.pitch)),right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
             const shoulderTarget=player.lean< -0.08?-1:1;cameraShoulderSide+=(shoulderTarget-cameraShoulderSide)*Math.min(1,dt*8);
-            const desired=eye.clone().addScaledVector(forward,-3.6).addScaledVector(right,cameraShoulderSide*0.9);desired.y+=0.18+camOff;
+            const distBack=player.scoped?2.15:3.55,shoulderOffset=player.scoped?0.62:0.88;
+            const desired=eye.clone().addScaledVector(forward,-distBack).addScaledVector(right,cameraShoulderSide*shoulderOffset);desired.y+=(player.scoped?0.2:0.24)+camOff;
             const toCamera=desired.clone().sub(eye),distance=toCamera.length(),dir=toCamera.normalize(),safeDistance=Math.max(0.22,wallDist(eye,dir,distance)-0.18);
-            camera.position.copy(eye).addScaledVector(dir,safeDistance);camera.lookAt(eye.clone().addScaledVector(forward,8));camera.rotation.z=-player.lean*0.5;
+            camera.position.copy(eye).addScaledVector(dir,safeDistance);
+            camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;camera.rotation.z=-player.lean*0.5;
           }else{
             camera.position.copy(eye);
             camera.position.y+=camOff;

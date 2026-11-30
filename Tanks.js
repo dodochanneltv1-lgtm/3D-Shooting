@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const TANK_MAX_HP = 2160;
+const TANK_MAX_HP = 20000;
 const TANK_LENGTH = 8.4;
 const TANK_WIDTH = 4.2;
 const TANK_COLLISION_LENGTH = 7.4;
@@ -74,6 +74,89 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
   let localActorId = null;
   let attachedCameraTank = null;
   let pendingLocalSeat = null;
+  let thirdPersonView = false;
+  let wreckTexture = null;
+  let wreckMaterial = null;
+
+  function getWreckMaterial() {
+    if (wreckMaterial) return wreckMaterial;
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#1b1817';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 650; i++) {
+        const x = Math.random() * 256;
+        const y = Math.random() * 256;
+        const r = 2 + Math.random() * 14;
+        const shade = Math.random();
+        ctx.fillStyle = shade < 0.45
+          ? `rgba(14, 12, 11, ${0.25 + Math.random() * 0.4})`
+          : shade < 0.8
+            ? `rgba(58, 34, 22, ${0.18 + Math.random() * 0.35})`
+            : `rgba(82, 48, 28, ${0.12 + Math.random() * 0.25})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = 0; i < 45; i++) {
+        ctx.strokeStyle = `rgba(10, 8, 8, ${0.25 + Math.random() * 0.35})`;
+        ctx.lineWidth = 1 + Math.random() * 3;
+        ctx.beginPath();
+        const sx = Math.random() * 256;
+        const sy = Math.random() * 256;
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + (Math.random() - 0.5) * 44, sy + 18 + Math.random() * 52);
+        ctx.stroke();
+      }
+      wreckTexture = new THREE.CanvasTexture(canvas);
+      wreckTexture.wrapS = THREE.RepeatWrapping;
+      wreckTexture.wrapT = THREE.RepeatWrapping;
+      wreckTexture.colorSpace = THREE.SRGBColorSpace;
+    }
+    wreckMaterial = new THREE.MeshStandardMaterial({
+      color: 0x3b3330,
+      map: wreckTexture || null,
+      roughness: 0.95,
+      metalness: 0.22,
+      emissive: new THREE.Color(0x2a0b02),
+      emissiveIntensity: 0.35
+    });
+    return wreckMaterial;
+  }
+
+  function applyWreckAppearance(tank) {
+    const mat = getWreckMaterial();
+    tank.root.traverse((object) => {
+      if (!object.isMesh) return;
+      if (TANK_DEBRIS_PART.test(object.name) || object === tank.muzzleFlash) {
+        object.visible = false;
+        return;
+      }
+      if (!object.userData.origMaterial) object.userData.origMaterial = object.material;
+      object.material = mat;
+    });
+    if (tank.turret) {
+      tank.turret.rotation.x = -0.11;
+      tank.turret.rotation.z = 0.08;
+    }
+    tank.pitch = Math.max(-0.18, Math.min(0.18, tank.pitch + 0.07));
+    tank.roll = Math.max(-0.18, Math.min(0.18, tank.roll - 0.06));
+    updateTankTransform(tank);
+  }
+
+  function restoreTankAppearance(tank) {
+    tank.root.traverse((object) => {
+      if (!object.isMesh) return;
+      if (object.userData.origMaterial) object.material = object.userData.origMaterial;
+      if (object !== tank.muzzleFlash) object.visible = true;
+    });
+    if (tank.turret) {
+      tank.turret.rotation.set(0, 0, 0);
+    }
+  }
   let disposed = false;
   let lastInstrumentUpdate = 0;
   let lastScreenFeedUpdate = 0;
@@ -744,13 +827,16 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
         life: 9 + Math.random() * 7
       });
     });
-    tank.root.visible = false;
+    tank.wreckSmokeAt = 0;
+    applyWreckAppearance(tank);
+    tank.root.visible = true;
   }
 
   function respawnTank(tank) {
     if (pendingLocalSeat?.tankId === tank.id) pendingLocalSeat = null;
     if (attachedCameraTank === tank) detachCamera();
     setTankLocalView(tank, false);
+    restoreTankAppearance(tank);
     const terrainHeight = options.groundHeightAt?.(tank.spawn.x, tank.spawn.z);
     tank.pos.set(tank.spawn.x, Number.isFinite(terrainHeight) ? terrainHeight : tank.spawn.y, tank.spawn.z);
     tank.yaw = tank.spawn.yaw;
@@ -1335,7 +1421,19 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
     for (const tank of tanks) {
       if (tank.destroyed) {
         if (tank.respawnAt && Date.now() >= tank.respawnAt) respawnTank(tank);
-        else continue;
+        else {
+          if (!tank.wreckSmokeAt || now >= tank.wreckSmokeAt) {
+            tank.wreckSmokeAt = now + 220 + Math.random() * 140;
+            spawnEffect(
+              0.7 + Math.random() * 0.6,
+              Math.random() < 0.25 ? 0xea580c : 0x1c1917,
+              new THREE.Vector3((Math.random() - 0.5) * 1.4, 1.5, (Math.random() - 0.5) * 1.8).add(tank.pos),
+              new THREE.Vector3((Math.random() - 0.5) * 1.2, 2.2 + Math.random() * 1.8, (Math.random() - 0.5) * 1.2),
+              1.1 + Math.random() * 0.9
+            );
+          }
+          continue;
+        }
       }
       const input = inputs[tank.id] || {};
       tank.fireCooldown = Math.max(0, tank.fireCooldown - step);
@@ -1492,7 +1590,13 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
           const remoteSeat = tank.driverId === localActorId ? 'driver'
             : tank.gunnerId === localActorId ? 'gunner'
               : tank.machineGunnerId === localActorId ? 'machineGunner' : null;
-          if (remoteSeat === pendingLocalSeat.seat) {
+          if (pendingLocalSeat.seat === null) {
+            if (!remoteSeat) {
+              pendingLocalSeat = null;
+            } else {
+              setSeatOccupant(tank, remoteSeat, null);
+            }
+          } else if (remoteSeat === pendingLocalSeat.seat) {
             pendingLocalSeat = null;
           } else {
             if (remoteSeat) setSeatOccupant(tank, remoteSeat, null);
@@ -1534,22 +1638,27 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
         : null;
       if (localSeatRole) {
         tank.cameraSeat = localSeatRole;
-        setTankLocalView(tank, true);
-        if (options.camera && !isCameraAttached(tank)) {
-          const node = getCameraNode(tank, localSeatRole);
-          if (node) {
-            node.add(options.camera);
-            options.camera.position.set(0, 0, 0);
-            options.camera.rotation.set(0, 0, 0);
-            attachCameraHologram();
-            attachedCameraTank = tank;
+        if (thirdPersonView) {
+          if (attachedCameraTank === tank) detachCamera();
+          setTankLocalView(tank, false);
+        } else {
+          setTankLocalView(tank, true);
+          if (options.camera && !isCameraAttached(tank)) {
+            const node = getCameraNode(tank, localSeatRole);
+            if (node) {
+              node.add(options.camera);
+              options.camera.position.set(0, 0, 0);
+              options.camera.rotation.set(0, 0, 0);
+              attachCameraHologram();
+              attachedCameraTank = tank;
+            }
           }
         }
       } else {
         if (attachedCameraTank === tank) detachCamera();
         setTankLocalView(tank, false);
       }
-      tank.root.visible = !destroyed;
+      tank.root.visible = true;
       if (!wasDestroyed && destroyed) {
         tank.speed = 0;
         tank.driverId = null;
@@ -1559,7 +1668,20 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
         tank.root.updateMatrixWorld(true);
         scatterTankParts(tank);
       }
-      if (destroyed) continue;
+      if (destroyed) {
+        const nowMs = performance.now();
+        if (!tank.wreckSmokeAt || nowMs >= tank.wreckSmokeAt) {
+          tank.wreckSmokeAt = nowMs + 240 + Math.random() * 140;
+          spawnEffect(
+            0.7 + Math.random() * 0.6,
+            Math.random() < 0.25 ? 0xea580c : 0x1c1917,
+            new THREE.Vector3((Math.random() - 0.5) * 1.4, 1.5, (Math.random() - 0.5) * 1.8).add(tank.pos),
+            new THREE.Vector3((Math.random() - 0.5) * 1.2, 2.2 + Math.random() * 1.8, (Math.random() - 0.5) * 1.2),
+            1.1 + Math.random() * 0.9
+          );
+        }
+        continue;
+      }
       if (tank.turret) tank.turret.rotation.y = tank.turretYaw;
       if (tank.gunPivot) tank.gunPivot.rotation.x = -tank.gunPitch;
       const moving = Math.abs(tank.speed) >= 0.15;
@@ -1726,14 +1848,80 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
 
   function exitTank(actorId, force = false) {
     const info = findActorTank(actorId);
-    if (!info || (!force && Math.abs(info.tank.speed) > 2.2)) return null;
+    if (!info || (!force && info.seat === 'driver' && Math.abs(info.tank.speed) > 6.0)) return null;
     const tank = info.tank;
-    if (pendingLocalSeat?.tankId === tank.id) pendingLocalSeat = null;
+    if (actorId === localActorId) {
+      pendingLocalSeat = { tankId: tank.id, seat: null, expiresAt: Date.now() + 1800 };
+    } else if (pendingLocalSeat?.tankId === tank.id) {
+      pendingLocalSeat = null;
+    }
     if (attachedCameraTank === tank) detachCamera();
     setTankLocalView(tank, false);
     setSeatOccupant(tank, info.seat, null);
     if (!tank.driverId && !tank.gunnerId && !tank.machineGunnerId) tank.driverTeam = null;
     return { tank, pos: getExitPosition(tank) };
+  }
+
+  function setThirdPersonView(enabled) {
+    thirdPersonView = !!enabled;
+    const info = localActorId ? findActorTank(localActorId) : null;
+    if (!info) return;
+    if (thirdPersonView) {
+      if (attachedCameraTank === info.tank) detachCamera();
+      setTankLocalView(info.tank, false);
+    } else {
+      setCameraSeat(localActorId, info.seat);
+    }
+  }
+
+  function resolveEntityCollision(pos, vel, radius = 0.42, height = 1.9) {
+    let groundedOnTank = false;
+    const halfW = TANK_COLLISION_WIDTH * 0.5;
+    const halfL = TANK_COLLISION_LENGTH * 0.5;
+    for (const tank of tanks) {
+      const dx = pos.x - tank.pos.x;
+      const dz = pos.z - tank.pos.z;
+      if (dx * dx + dz * dz > (halfL + radius + 1.5) * (halfL + radius + 1.5)) continue;
+      const hullBottom = tank.pos.y - 0.5;
+      const hullTop = tank.pos.y + 2.05;
+      if (pos.y + height <= hullBottom + 0.05 || pos.y >= hullTop + 0.15) continue;
+      const cy = Math.cos(tank.yaw);
+      const sy = Math.sin(tank.yaw);
+      const localX = dx * cy - dz * sy;
+      const localZ = dx * sy + dz * cy;
+      const penX = halfW + radius - Math.abs(localX);
+      const penZ = halfL + radius - Math.abs(localZ);
+      if (penX <= 0 || penZ <= 0) continue;
+      if (pos.y >= hullTop - 0.48 && vel.y <= 0.1) {
+        pos.y = hullTop;
+        vel.y = 0;
+        groundedOnTank = true;
+        continue;
+      }
+      if (pos.y >= hullTop - 0.05) continue;
+      let pushLX = 0;
+      let pushLZ = 0;
+      if (penX < penZ) {
+        pushLX = (localX >= 0 ? 1 : -1) * penX;
+      } else {
+        pushLZ = (localZ >= 0 ? 1 : -1) * penZ;
+      }
+      const wx = pushLX * cy + pushLZ * sy;
+      const wz = -pushLX * sy + pushLZ * cy;
+      pos.x += wx;
+      pos.z += wz;
+      const nLen = Math.hypot(wx, wz);
+      if (nLen > 1e-6) {
+        const nx = wx / nLen;
+        const nz = wz / nLen;
+        const vn = vel.x * nx + vel.z * nz;
+        if (vn < 0) {
+          vel.x -= vn * nx;
+          vel.z -= vn * nz;
+        }
+      }
+    }
+    return groundedOnTank;
   }
 
   function getAimReadout(tank) {
@@ -2032,6 +2220,8 @@ export async function createTankSystem(scene, spawnPoints, colliders, options = 
     detachCamera,
     getExitPosition,
     exitTank,
+    setThirdPersonView,
+    resolveEntityCollision,
     raycast,
     applyBulletHit,
     applyExplosion,
