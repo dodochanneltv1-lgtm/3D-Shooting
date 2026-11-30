@@ -41,10 +41,10 @@ function createCountryMaterials() {
   }, 40, 40, false);
 
   const asphaltTex = makeTex(512, (ctx, s) => {
-    ctx.fillStyle = '#25292f';
+    ctx.fillStyle = '#3f464e';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 7000; i++) {
-      const v = 26 + Math.floor(Math.random() * 35);
+      const v = 45 + Math.floor(Math.random() * 35);
       ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
       ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2);
     }
@@ -177,6 +177,14 @@ export function buildMap2(scene, ctx = {}) {
   const supplyPoints = ctx.supplyPoints || [];
   const brSpawnPoints = ctx.brSpawnPoints || [];
   const regions = ctx.regions || [];
+  const tankSpawnPoints = [];
+  const destructibles = [];
+  const structures = [];
+  let activeWallDestructible = null;
+  let activeStructure = null;
+  const collapseDebris = [];
+  const collapseDebrisGeometry = new THREE.DodecahedronGeometry(0.24, 0);
+  let collapseDebrisLoopRunning = false;
 
   colliders.length = 0;
   navNodes.length = 0;
@@ -190,6 +198,16 @@ export function buildMap2(scene, ctx = {}) {
   brSpawnPoints.length = 0;
   regions.length = 0;
 
+  const groundHeightAt = (x, z) => {
+    if (Math.abs(x) > 445 || Math.abs(z) > 445 || Math.abs(z) < 18) return 0;
+    if (x >= -85 && x <= 85 && z >= -420 && z <= -315) return 9.6;
+    if (x >= -175 && x <= 175 && z >= -430 && z <= -245) return 4.8;
+    if (x >= 265 && x <= 405 && z >= 255 && z <= 395) return 4.2;
+    if (x >= -125 && x <= 125 && z >= 260 && z <= 410) return 2.6;
+    if (x >= -380 && x <= -280 && z >= 24 && z <= 152) return 2.8;
+    return 1.2;
+  };
+
   const mats = createCountryMaterials();
   let pointLightCount = 0;
 
@@ -197,6 +215,7 @@ export function buildMap2(scene, ctx = {}) {
   function addNav(x, y, z, high = false) {
     const i = navNodes.length;
     navNodes.push({ pos: new THREE.Vector3(x, y, z), neighbors: [], isHigh: high });
+    if (activeStructure) activeStructure.navNodes.push(i);
     return i;
   }
 
@@ -211,17 +230,25 @@ export function buildMap2(scene, ctx = {}) {
     m.position.set(x, y + h / 2, z);
     m.castShadow = cs;
     m.receiveShadow = true;
-    m.userData.st = 1;
+    if (!activeWallDestructible) m.userData.st = 1;
+    if (activeStructure) m.userData.structureId = activeStructure.id;
     scene.add(m);
+    let collider = null;
     if (col) {
-      colliders.push({
+      collider = {
         minX: x - w / 2,
         maxX: x + w / 2,
         minY: y,
         maxY: y + h,
         minZ: z - d / 2,
         maxZ: z + d / 2
-      });
+      };
+      colliders.push(collider);
+      if (activeStructure) activeStructure.boxes.push(collider);
+    }
+    if (activeWallDestructible) {
+      activeWallDestructible.meshes.push(m);
+      if (collider) activeWallDestructible.boxes.push(collider);
     }
     return m;
   }
@@ -237,6 +264,10 @@ export function buildMap2(scene, ctx = {}) {
 
   function addStairs(x, ys, zs, w, th, len, ax, dir, mat) {
     const ramp = { x, z: zs, axis: ax, dir, width: w, length: len, baseY: ys, height: th };
+    if (activeStructure) {
+      ramp.structureId = activeStructure.id;
+      activeStructure.stairRamps.push(ramp);
+    }
     stairRamps.push(ramp);
     const st = Math.max(6, Math.ceil(th / 0.32));
     const sh = th / st;
@@ -299,79 +330,95 @@ export function buildMap2(scene, ctx = {}) {
   }
 
   function addWall(cx, y, cz, len, h, th, dir, tp, mat, gl = false) {
-    if (tp === 'solid') {
-      if (dir === 'x') addBox(cx, y, cz, len, h, th, mat, true, true);
-      else addBox(cx, y, cz, th, h, len, mat, true, true);
-      return;
-    }
-    if (tp === 'door') {
-      const dw = 3.4, dh = 2.95, sd = (len - dw) / 2;
-      if (dir === 'x') {
-        if (sd > 0.1) {
-          addBox(cx - dw / 2 - sd / 2, y, cz, sd, h, th, mat, true, true);
-          addBox(cx + dw / 2 + sd / 2, y, cz, sd, h, th, mat, true, true);
-        }
-        if (h > dh) addBox(cx, y + dh, cz, dw, h - dh, th, mat, true, true);
-      } else {
-        if (sd > 0.1) {
-          addBox(cx, y, cz - dw / 2 - sd / 2, th, h, sd, mat, true, true);
-          addBox(cx, y, cz + dw / 2 + sd / 2, th, h, sd, mat, true, true);
-        }
-        if (h > dh) addBox(cx, y + dh, cz, th, h - dh, dw, mat, true, true);
+    const previousWallDestructible = activeWallDestructible;
+    const wallDestructible = {
+      center: new THREE.Vector3(cx, y + h * 0.5, cz),
+      hp: 3000,
+      meshes: [],
+      boxes: [],
+      destroyed: false,
+      structure: activeStructure
+    };
+    activeWallDestructible = wallDestructible;
+    try {
+      if (tp === 'solid') {
+        if (dir === 'x') addBox(cx, y, cz, len, h, th, mat, true, true);
+        else addBox(cx, y, cz, th, h, len, mat, true, true);
+        return;
       }
-      return;
-    }
-    if (tp === 'broken') {
-      const seg = Math.max(1.8, len * 0.28);
-      if (dir === 'x') {
-        addBox(cx - len / 2 + seg / 2, y, cz, seg, h * 0.85, th, mat, true, true);
-        addBox(cx + len / 2 - seg / 2, y, cz, seg, h * 0.62, th, mat, true, true);
-        addBox(cx, y, cz, len - seg * 2, 0.85, th, mat, true, true);
-      } else {
-        addBox(cx, y, cz - len / 2 + seg / 2, th, h * 0.85, seg, mat, true, true);
-        addBox(cx, y, cz + len / 2 - seg / 2, th, h * 0.62, seg, mat, true, true);
-        addBox(cx, y, cz, th, 0.85, len - seg * 2, mat, true, true);
+      if (tp === 'door') {
+        const dw = 3.4, dh = 2.95, sd = (len - dw) / 2;
+        if (dir === 'x') {
+          if (sd > 0.1) {
+            addBox(cx - dw / 2 - sd / 2, y, cz, sd, h, th, mat, true, true);
+            addBox(cx + dw / 2 + sd / 2, y, cz, sd, h, th, mat, true, true);
+          }
+          if (h > dh) addBox(cx, y + dh, cz, dw, h - dh, th, mat, true, true);
+        } else {
+          if (sd > 0.1) {
+            addBox(cx, y, cz - dw / 2 - sd / 2, th, h, sd, mat, true, true);
+            addBox(cx, y, cz + dw / 2 + sd / 2, th, h, sd, mat, true, true);
+          }
+          if (h > dh) addBox(cx, y + dh, cz, th, h - dh, dw, mat, true, true);
+        }
+        return;
       }
-      return;
-    }
+      if (tp === 'broken') {
+        const seg = Math.max(1.8, len * 0.28);
+        if (dir === 'x') {
+          addBox(cx - len / 2 + seg / 2, y, cz, seg, h * 0.85, th, mat, true, true);
+          addBox(cx + len / 2 - seg / 2, y, cz, seg, h * 0.62, th, mat, true, true);
+          addBox(cx, y, cz, len - seg * 2, 0.85, th, mat, true, true);
+        } else {
+          addBox(cx, y, cz - len / 2 + seg / 2, th, h * 0.85, seg, mat, true, true);
+          addBox(cx, y, cz + len / 2 - seg / 2, th, h * 0.62, seg, mat, true, true);
+          addBox(cx, y, cz, th, 0.85, len - seg * 2, mat, true, true);
+        }
+        return;
+      }
 
-    const sh = 1.02, wh = 1.55, top = h - sh - wh;
-    const ops = tp === 'double_window' ? [-len * 0.25, len * 0.25] : [0];
-    const ww = Math.min(3.4, len * (tp === 'double_window' ? 0.26 : 0.48));
-    for (const ox of ops) {
-      windowOpenings.push({
-        dir,
-        plane: dir === 'x' ? cz : cx,
-        center: (dir === 'x' ? cx : cz) + ox,
-        width: ww,
-        thickness: th,
-        sillY: y + sh,
-        topY: y + sh + wh
-      });
-    }
-    if (dir === 'x') {
-      addBox(cx, y, cz, len, sh, th, mat, true, true);
-      if (top > 0.1) addBox(cx, y + sh + wh, cz, len, top, th, mat, true, true);
-    } else {
-      addBox(cx, y, cz, th, sh, len, mat, true, true);
-      if (top > 0.1) addBox(cx, y + sh + wh, cz, th, top, len, mat, true, true);
-    }
-    const pts = [-len / 2];
-    for (const ox of ops) pts.push(ox - ww / 2, ox + ww / 2);
-    pts.push(len / 2);
-    for (let i = 0; i < pts.length; i += 2) {
-      const sg = pts[i + 1] - pts[i];
-      const mid = (pts[i] + pts[i + 1]) / 2;
-      if (sg > 0.1) {
-        if (dir === 'x') addBox(cx + mid, y + sh, cz, sg, wh, th, mat, true, true);
-        else addBox(cx, y + sh, cz + mid, th, wh, sg, mat, true, true);
-      }
-    }
-    if (gl) {
+      const sh = 1.02, wh = 1.55, top = h - sh - wh;
+      const ops = tp === 'double_window' ? [-len * 0.25, len * 0.25] : [0];
+      const ww = Math.min(3.4, len * (tp === 'double_window' ? 0.26 : 0.48));
       for (const ox of ops) {
-        if (dir === 'x') addBox(cx + ox - ww * 0.28, y + sh, cz, ww * 0.42, wh * 0.55, 0.04, mats.glassMat, false, false);
-        else addBox(cx, y + sh, cz + ox - ww * 0.28, 0.04, wh * 0.55, ww * 0.42, mats.glassMat, false, false);
+        windowOpenings.push({
+          dir,
+          plane: dir === 'x' ? cz : cx,
+          center: (dir === 'x' ? cx : cz) + ox,
+          width: ww,
+          thickness: th,
+          sillY: y + sh,
+          topY: y + sh + wh,
+          structureId: activeStructure?.id
+        });
       }
+      if (dir === 'x') {
+        addBox(cx, y, cz, len, sh, th, mat, true, true);
+        if (top > 0.1) addBox(cx, y + sh + wh, cz, len, top, th, mat, true, true);
+      } else {
+        addBox(cx, y, cz, th, sh, len, mat, true, true);
+        if (top > 0.1) addBox(cx, y + sh + wh, cz, th, top, len, mat, true, true);
+      }
+      const pts = [-len / 2];
+      for (const ox of ops) pts.push(ox - ww / 2, ox + ww / 2);
+      pts.push(len / 2);
+      for (let i = 0; i < pts.length; i += 2) {
+        const sg = pts[i + 1] - pts[i];
+        const mid = (pts[i] + pts[i + 1]) / 2;
+        if (sg > 0.1) {
+          if (dir === 'x') addBox(cx + mid, y + sh, cz, sg, wh, th, mat, true, true);
+          else addBox(cx, y + sh, cz + mid, th, wh, sg, mat, true, true);
+        }
+      }
+      if (gl) {
+        for (const ox of ops) {
+          if (dir === 'x') addBox(cx + ox - ww * 0.28, y + sh, cz, ww * 0.42, wh * 0.55, 0.04, mats.glassMat, false, false);
+          else addBox(cx, y + sh, cz + ox - ww * 0.28, 0.04, wh * 0.55, ww * 0.42, mats.glassMat, false, false);
+        }
+      }
+    } finally {
+      activeWallDestructible = previousWallDestructible;
+      if (wallDestructible.meshes.length) destructibles.push(wallDestructible);
     }
   }
 
@@ -382,6 +429,7 @@ export function buildMap2(scene, ctx = {}) {
     pl.position.set(x, y, z);
     scene.add(pl);
     mapLights.push(pl);
+    if (activeStructure) activeStructure.lights.push(pl);
     if (Math.random() < 0.4) {
       flickeringLights.push({ light: pl, base: intensity, phase: Math.random() * 12 });
     }
@@ -392,6 +440,23 @@ export function buildMap2(scene, ctx = {}) {
     extMat, intFloorMat, doorsOn1F, upperWin,
     rooftopAccess = true, streetNodeIdx = -1, stairSide = 'e'
   }) {
+    const previousStructure = activeStructure;
+    const structure = {
+      id: `m2-building-${structures.length}`,
+      center: new THREE.Vector3(cx, baseY + floors * floorH * 0.5, cz),
+      baseY,
+      width,
+      depth,
+      height: floors * floorH + (rooftopAccess ? 1.2 : 0),
+      hp: 3200 + floors * 450,
+      boxes: [],
+      navNodes: [],
+      stairRamps: [],
+      lights: [],
+      destroyed: false
+    };
+    structures.push(structure);
+    activeStructure = structure;
     const T = 0.45, sw = 3.0, sl = Math.min(6.0, depth - T * 2 - 5.0);
     const sx = stairSide === 'w'
       ? cx - width / 2 + T + sw / 2 + 0.2
@@ -483,6 +548,7 @@ export function buildMap2(scene, ctx = {}) {
       const rn = addNav(wx, ry + 0.1, cz, true);
       if (prevN >= 0) linkNav(prevN, rn);
     }
+    activeStructure = previousStructure;
   }
 
   function buildRuinedBuilding({ cx, cz, baseY = 1.2, width, depth, floors = 2, floorH = 3.8, extMat, intFloorMat, streetNodeIdx = -1 }) {
@@ -630,6 +696,29 @@ export function buildMap2(scene, ctx = {}) {
     ap(0, 1.68, -3.4, 0.28, 0.28, 4.2, mats.steelMat, 0.08);
     const h = Math.abs(Math.sin(ry)) > 0.5 ? [3.3, 2.0] : [2.0, 3.3];
     colliders.push({ minX: x - h[0], maxX: x + h[0], minY: baseY, maxY: baseY + 2.05, minZ: z - h[1], maxZ: z + h[1] });
+  }
+
+  function buildTankGarage(team, x, z, baseY, tankZs) {
+    const width = 18, depth = 50;
+    const teamMat = team === 'red' ? mats.bridgeRedMat : mats.contBlueMat;
+    for (const px of [-width / 2 + 0.35, width / 2 - 0.35]) {
+      for (const pz of [-depth / 2 + 0.35, depth / 2 - 0.35]) {
+        addBox(x + px, baseY, z + pz, 0.7, 5.1, 0.7, mats.steelMat, false, true);
+      }
+    }
+    addBox(x, baseY + 5.1, z, width, 0.42, depth, mats.steelMat, false, true);
+    addBox(x, baseY + 4.25, z - depth / 2 + 0.2, 8.2, 1.15, 0.32, teamMat, false, true);
+    addBox(x, baseY + 0.02, z, width - 1.2, 0.04, depth - 1.2, mats.concDarkMat, false, false);
+    tankZs.forEach((tankZ, index) => {
+      tankSpawnPoints.push({
+        id: `${team}-${index + 1}`,
+        team,
+        x,
+        y: baseY,
+        z: tankZ,
+        yaw: Math.PI / 2
+      });
+    });
   }
 
   // ---------------- Sky, Environment, Sun & Ocean Floor ----------------
@@ -1072,6 +1161,8 @@ export function buildMap2(scene, ctx = {}) {
     rooftopAccess: true, streetNodeIdx: nMilBase, stairSide: 'w'
   });
   buildTankWreck(-304, 65, -0.7, 2.8);
+  buildTankGarage('red', -350, 87, 2.8, [70, 100]);
+  buildTankGarage('blue', -300, 97, 2.8, [84, 112]);
   buildVehicle(-348, 112, 1.2, mats.contGreenMat, true, 2.8);
 
   // ---------------- REGION 6: Eastern Countryside, Barns & Village ("ชนบท & หมู่บ้านตะวันออก") ----------------
@@ -1314,11 +1405,138 @@ export function buildMap2(scene, ctx = {}) {
   );
   scene.add(dustMesh);
 
+  function disableBoxes(boxes) {
+    for (const box of boxes) {
+      box.minX = 99999;
+      box.maxX = -99999;
+      box.minY = 99999;
+      box.maxY = -99999;
+      box.minZ = 99999;
+      box.maxZ = -99999;
+    }
+  }
+
+  function spawnCollapseRubble(structure, impactCenter, impactStrength) {
+    const count = Math.min(28, 12 + Math.round(structure.height));
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = Math.sqrt(Math.random());
+      const sx = 1.4 + Math.random() * 2.1;
+      const sy = 1.5 + Math.random() * 2.2;
+      const sz = 1.4 + Math.random() * 2.1;
+      const mesh = new THREE.Mesh(collapseDebrisGeometry, mats.rubbleMats[i % mats.rubbleMats.length]);
+      mesh.scale.set(sx, sy, sz);
+      mesh.position.set(
+        structure.center.x + Math.cos(angle) * distance * structure.width * 0.5,
+        structure.baseY + Math.random() * structure.height + sy * 0.24,
+        structure.center.z + Math.sin(angle) * distance * structure.depth * 0.5
+      );
+      mesh.rotation.set((Math.random() - 0.5) * 0.45, angle, (Math.random() - 0.5) * 0.45);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      const mass = Math.max(1, sx * sy * sz);
+      const away = mesh.position.clone().sub(impactCenter);
+      if (away.lengthSq() < 0.001) away.set(Math.cos(angle), 0, Math.sin(angle));
+      away.normalize();
+      const launch = Math.min(5, impactStrength / mass);
+      collapseDebris.push({
+        mesh,
+        vel: away.multiplyScalar(0.6 + Math.random() * 1.2 + launch)
+          .add(new THREE.Vector3(0, 0.7 + launch * 0.25, 0)),
+        angular: new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3),
+        support: sy * 0.24,
+        bounce: Math.max(0.08, 0.34 - Math.log10(mass) * 0.06),
+        life: 16
+      });
+    }
+    startCollapseDebrisLoop();
+  }
+
+  function startCollapseDebrisLoop() {
+    if (collapseDebrisLoopRunning) return;
+    collapseDebrisLoopRunning = true;
+    let lastTime = performance.now();
+    const tick = () => {
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      for (let i = collapseDebris.length - 1; i >= 0; i--) {
+        const debris = collapseDebris[i];
+        debris.life -= dt;
+        debris.vel.y -= 18 * dt;
+        debris.mesh.position.addScaledVector(debris.vel, dt);
+        debris.mesh.rotation.x += debris.angular.x * dt;
+        debris.mesh.rotation.y += debris.angular.y * dt;
+        debris.mesh.rotation.z += debris.angular.z * dt;
+        const restingY = groundHeightAt(debris.mesh.position.x, debris.mesh.position.z) + debris.support;
+        if (debris.mesh.position.y < restingY) {
+          debris.mesh.position.y = restingY;
+          debris.vel.y *= -debris.bounce;
+          if (Math.abs(debris.vel.y) < 0.45) debris.vel.y = 0;
+          debris.vel.x *= 0.72;
+          debris.vel.z *= 0.72;
+        }
+        if (debris.life <= 0) {
+          scene.remove(debris.mesh);
+          collapseDebris.splice(i, 1);
+        }
+      }
+      if (collapseDebris.length) requestAnimationFrame(tick);
+      else collapseDebrisLoopRunning = false;
+    };
+    requestAnimationFrame(tick);
+  }
+
+  function applyExplosion(center, radius = 10, maxDmg = 650) {
+    for (const structure of structures) {
+      if (structure.destroyed) continue;
+      const dx = Math.max(0, Math.abs(structure.center.x - center.x) - structure.width * 0.5);
+      const dz = Math.max(0, Math.abs(structure.center.z - center.z) - structure.depth * 0.5);
+      const dy = center.y < structure.baseY ? structure.baseY - center.y
+        : center.y > structure.baseY + structure.height ? center.y - structure.baseY - structure.height : 0;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > radius + 5) continue;
+      structure.hp -= maxDmg * Math.max(0.2, 1 - distance / (radius + 5));
+      if (structure.hp > 0) continue;
+      structure.destroyed = true;
+      scene.traverse(object => {
+        if (object.userData.structureId === structure.id) object.visible = false;
+      });
+      disableBoxes(structure.boxes);
+      for (const nodeIndex of structure.navNodes) {
+        const node = navNodes[nodeIndex];
+        for (const neighborIndex of node.neighbors) {
+          const neighbor = navNodes[neighborIndex];
+          if (neighbor) neighbor.neighbors = neighbor.neighbors.filter(index => index !== nodeIndex);
+        }
+        node.neighbors.length = 0;
+      }
+      for (const ramp of structure.stairRamps) ramp.disabled = true;
+      for (const opening of windowOpenings) if (opening.structureId === structure.id) opening.disabled = true;
+      for (const light of structure.lights) light.visible = false;
+      spawnCollapseRubble(structure, center, Math.min(18, maxDmg * 0.02));
+    }
+
+    for (const destructible of destructibles) {
+      if (destructible.destroyed || destructible.structure?.destroyed) continue;
+      const distance = destructible.center.distanceTo(center);
+      if (distance > radius + 5) continue;
+      destructible.hp -= maxDmg * Math.max(0.2, 1 - distance / (radius + 5));
+      if (destructible.hp > 0) continue;
+      destructible.destroyed = true;
+      for (const mesh of destructible.meshes) mesh.visible = false;
+      disableBoxes(destructible.boxes);
+    }
+  }
+
   return {
     mapId: MAP_ID,
     mapName: MAP_NAME,
     mapHalf: MAP_HALF,
     dustMesh,
+    skyMaterial: skyMat,
     sunRef,
     hemiRef,
     envTex,
@@ -1331,7 +1549,10 @@ export function buildMap2(scene, ctx = {}) {
     spawnPoints,
     supplyPoints,
     brSpawnPoints,
-    regions
+    regions,
+    tankSpawnPoints,
+    groundHeightAt,
+    applyExplosion
   };
 }
 

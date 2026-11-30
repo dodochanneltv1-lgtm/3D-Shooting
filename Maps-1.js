@@ -41,10 +41,10 @@ function createMapMaterials() {
   }, 6, 12, false);
 
   const asphaltTex = makeTex(512, (ctx, s) => {
-    ctx.fillStyle = '#24282e';
+    ctx.fillStyle = '#3e454d';
     ctx.fillRect(0, 0, s, s);
     for (let i = 0; i < 7500; i++) {
-      const v = 26 + Math.floor(Math.random() * 36);
+      const v = 45 + Math.floor(Math.random() * 36);
       ctx.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
       ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2);
     }
@@ -203,6 +203,7 @@ export function buildMap1(scene, ctx = {}) {
   const windowOpenings = ctx.windowOpenings || [];
   const spawnPoints = ctx.spawnPoints || { red: [], blue: [] };
   const supplyPoints = ctx.supplyPoints || [];
+  const tankSpawnPoints = [];
 
   colliders.length = 0;
   navNodes.length = 0;
@@ -221,16 +222,19 @@ export function buildMap1(scene, ctx = {}) {
   const terrainChunks = [];   // 128 solid chunks (16 x 8)
   const craters = [];         // { x, z, r, depth }
   const destructibles = [];   // { group, center, hp, maxHp, boxes, ruinedMesh, type }
+  const structures = [];
   const breakableTrees = [];  // { upper, pos, hp, broken }
   const fallingTrees = [];    // { mesh, axis, angle, speed }
   const localDebris = [];
   const debrisGeo = new THREE.DodecahedronGeometry(0.24, 0);
   let fxLoopRunning = false;
+  let activeStructure = null;
 
   // ---- Geometry & Navigation Helpers ----
   function addNav(x, y, z, high = false) {
     const i = navNodes.length;
     navNodes.push({ pos: new THREE.Vector3(x, y, z), neighbors: [], isHigh: high });
+    if (activeStructure) activeStructure.navNodes.push(i);
     return i;
   }
 
@@ -247,17 +251,53 @@ export function buildMap1(scene, ctx = {}) {
     m.castShadow = cs;
     m.receiveShadow = true;
     if (staticPart) m.userData.st = 1;
+    if (activeStructure) m.userData.structureId = activeStructure.id;
     parent.add(m);
     if (col) {
       const box = { minX: x - w / 2, maxX: x + w / 2, minY: y, maxY: y + h, minZ: z - d / 2, maxZ: z + d / 2 };
       colliders.push(box);
       if (boxList) boxList.push(box);
+      if (activeStructure) activeStructure.boxes.push(box);
     }
     return m;
   }
 
+  function addRubblePieces(parent, x, y, z, width, depth, count, height = 2, impulseOrigin = null, impulse = 0, floorY = 0) {
+    for (let i = 0; i < count && localDebris.length < 160; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = Math.sqrt(Math.random());
+      const sx = 1.4 + Math.random() * 2.1, sy = 1.5 + Math.random() * 2.2, sz = 1.4 + Math.random() * 2.1;
+      const piece = new THREE.Mesh(debrisGeo, mats.rubbleMats[i % mats.rubbleMats.length]);
+      piece.scale.set(sx, sy, sz);
+      piece.position.set(x + Math.cos(angle) * distance * width * 0.5, y + Math.random() * height + sy * 0.24, z + Math.sin(angle) * distance * depth * 0.5);
+      piece.rotation.set((Math.random() - 0.5) * 0.45, angle, (Math.random() - 0.5) * 0.45);
+      piece.castShadow = true;
+      piece.receiveShadow = true;
+      parent.add(piece);
+      const mass = Math.max(1, sx * sy * sz);
+      const away = impulseOrigin ? piece.position.clone().sub(impulseOrigin) : new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+      if (away.lengthSq() < 0.001) away.set(Math.cos(angle), 0, Math.sin(angle));
+      away.normalize();
+      const launch = Math.min(5, impulse / mass);
+      localDebris.push({
+        mesh: piece,
+        vel: away.multiplyScalar(0.6 + Math.random() * 1.2 + launch).add(new THREE.Vector3(0, 0.7 + launch * 0.25, 0)),
+        angular: new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3),
+        support: sy * 0.24,
+        floorY,
+        bounce: Math.max(0.08, 0.34 - Math.log10(mass) * 0.06),
+        life: height > 3 ? 16 : 8
+      });
+    }
+    startFxLoop();
+  }
+
   function addStairs(x, ys, zs, w, th, len, ax, dir, mat, parent = scene, staticPart = true) {
     const ramp = { x, z: zs, axis: ax, dir, width: w, length: len, baseY: ys, height: th };
+    if (activeStructure) {
+      ramp.structureId = activeStructure.id;
+      activeStructure.stairRamps.push(ramp);
+    }
     stairRamps.push(ramp);
     const st = Math.max(6, Math.ceil(th / 0.25));
     const sh = th / st, sd = len / st;
@@ -325,7 +365,7 @@ export function buildMap1(scene, ctx = {}) {
       const sh = 1.02, wh = 1.55, top = h - sh - wh;
       const ops = tp === 'double_window' ? [-len * 0.25, len * 0.25] : [0];
       const ww = Math.min(3.4, len * (tp === 'double_window' ? 0.26 : 0.48));
-      for (const ox of ops) windowOpenings.push({ dir, plane: dir === 'x' ? cz : cx, center: (dir === 'x' ? cx : cz) + ox, width: ww, thickness: th, sillY: y + sh, topY: y + sh + wh });
+      for (const ox of ops) windowOpenings.push({ dir, plane: dir === 'x' ? cz : cx, center: (dir === 'x' ? cx : cz) + ox, width: ww, thickness: th, sillY: y + sh, topY: y + sh + wh, structureId: activeStructure?.id });
       if (dir === 'x') {
         addBox(cx, y, cz, len, sh, th, mat, true, true, grp, false, boxes);
         if (top > 0.1) addBox(cx, y + sh + wh, cz, len, top, th, mat, true, true, grp, false, boxes);
@@ -360,15 +400,20 @@ export function buildMap1(scene, ctx = {}) {
       const rz = dir === 'z' ? cz + k * len * 0.28 : cz;
       addBox(rx, y, rz, dir === 'x' ? len * 0.22 : th * 1.4, 0.45 + Math.abs(k) * 0.25, dir === 'z' ? len * 0.22 : th * 1.4, mat, false, false, ruinedGrp, false);
     }
-
+    if (activeStructure) {
+      grp.userData.structureId = activeStructure.id;
+      ruinedGrp.userData.structureId = activeStructure.id;
+    }
     destructibles.push({
       group: grp,
       ruinedMesh: ruinedGrp,
       center: new THREE.Vector3(cx, y + h * 0.5, cz),
-      hp, maxHp: hp,
+      hp: hp * 5, maxHp: hp * 5,
       boxes,
       destroyed: false,
-      type: 'wall'
+      structure: activeStructure,
+      type: 'wall',
+      rubbleSpec: { x: cx, y, z: cz, width: dir === 'x' ? len * 0.78 : Math.max(1.6, th * 2), depth: dir === 'z' ? len * 0.78 : Math.max(1.6, th * 2), count: 8 }
     });
   }
 
@@ -379,10 +424,28 @@ export function buildMap1(scene, ctx = {}) {
     pl.position.set(x, y, z);
     scene.add(pl);
     mapLights.push(pl);
+    if (activeStructure) activeStructure.lights.push(pl);
     if (Math.random() < 0.45) flickeringLights.push({ light: pl, base: intensity, phase: Math.random() * 12 });
   }
 
   function buildBuilding({ cx, cz, baseY = 0, width, depth, floors, floorH = 3.9, extMat, intFloorMat, doorsOn1F, upperWin, rooftopAccess = true, streetNodeIdx = -1, stairSide = 'e', floorOverrides = null }) {
+    const previousStructure = activeStructure;
+    const structure = {
+      id: `m1-building-${structures.length}`,
+      center: new THREE.Vector3(cx, baseY + floors * floorH * 0.5, cz),
+      baseY,
+      width,
+      depth,
+      height: floors * floorH + (rooftopAccess ? 1.2 : 0),
+      hp: 3200 + floors * 450,
+      boxes: [],
+      navNodes: [],
+      stairRamps: [],
+      lights: [],
+      destroyed: false
+    };
+    structures.push(structure);
+    activeStructure = structure;
     const T = 0.45, sw = 3.0, sl = Math.min(6.2, depth - T * 2 - 5.2);
     const sx = stairSide === 'w' ? cx - width / 2 + T + sw / 2 + 0.2 : cx + width / 2 - T - sw / 2 - 0.2;
     const ww = width - T * 2 - sw - 0.5;
@@ -447,6 +510,7 @@ export function buildMap1(scene, ctx = {}) {
       const roofNode = addNav(wx, ry + 0.1, cz, true);
       if (prevN >= 0) linkNav(prevN, roofNode);
     }
+    activeStructure = previousStructure;
     return { floorRoomNodes };
   }
 
@@ -512,7 +576,16 @@ export function buildMap1(scene, ctx = {}) {
     ruined.visible = false;
     scene.add(ruined);
     addBox(x, y, z, w * 0.9, 0.35, d * 0.85, mats.rustMat, false, false, ruined, false);
-    destructibles.push({ group: grp, ruinedMesh: ruined, center: new THREE.Vector3(x, y + h * 0.5, z), hp, maxHp: hp, boxes, destroyed: false, type });
+    const durability = ['sandbag', 'barrier', 'rail'].includes(type) ? hp * 5 : hp;
+    destructibles.push({ group: grp, ruinedMesh: ruined, center: new THREE.Vector3(x, y + h * 0.5, z), hp: durability, maxHp: durability, boxes, destroyed: false, type, rubbleSpec: { x, y, z, width: w * 0.82, depth: d * 0.82, count: 9 } });
+  }
+
+  function createVehicleRuin(x, y, z, width, depth) {
+    const ruined = new THREE.Group();
+    ruined.visible = false;
+    scene.add(ruined);
+    addBox(x, y, z, width * 0.82, 0.34, depth * 0.82, mats.rustMat, false, false, ruined, false);
+    return ruined;
   }
 
   function buildVehicle(x, z, ry, mat, truck = false, baseY = 0) {
@@ -526,7 +599,7 @@ export function buildMap1(scene, ctx = {}) {
     const h = Math.abs(Math.sin(ry)) > 0.5 ? [len / 2, wid / 2] : [wid / 2, len / 2];
     const box = { minX: x - h[0], maxX: x + h[0], minY: baseY, maxY: baseY + (truck ? 2.1 : 1.65), minZ: z - h[1], maxZ: z + h[1] };
     colliders.push(box);
-    destructibles.push({ group: g, ruinedMesh: null, center: new THREE.Vector3(x, baseY + 1.0, z), hp: 320, maxHp: 320, boxes: [box], destroyed: false, type: 'vehicle' });
+    destructibles.push({ group: g, ruinedMesh: createVehicleRuin(x, baseY, z, h[0] * 2, h[1] * 2), center: new THREE.Vector3(x, baseY + 1.0, z), hp: 320, maxHp: 320, boxes: [box], destroyed: false, type: 'vehicle', rubbleSpec: { x, y: baseY, z, width: h[0] * 1.7, depth: h[1] * 1.7, count: 12 } });
   }
 
   function buildBus(x, z, ry, baseY = 0) {
@@ -539,7 +612,7 @@ export function buildMap1(scene, ctx = {}) {
     const h = Math.abs(Math.sin(ry)) > 0.5 ? [len / 2, wid / 2] : [wid / 2, len / 2];
     const box = { minX: x - h[0], maxX: x + h[0], minY: baseY, maxY: baseY + 2.65, minZ: z - h[1], maxZ: z + h[1] };
     colliders.push(box);
-    destructibles.push({ group: g, ruinedMesh: null, center: new THREE.Vector3(x, baseY + 1.3, z), hp: 420, maxHp: 420, boxes: [box], destroyed: false, type: 'vehicle' });
+    destructibles.push({ group: g, ruinedMesh: createVehicleRuin(x, baseY, z, h[0] * 2, h[1] * 2), center: new THREE.Vector3(x, baseY + 1.3, z), hp: 420, maxHp: 420, boxes: [box], destroyed: false, type: 'vehicle', rubbleSpec: { x, y: baseY, z, width: h[0] * 1.7, depth: h[1] * 1.7, count: 12 } });
   }
 
   function buildTankWreck(x, z, ry, baseY = 0) {
@@ -607,7 +680,7 @@ export function buildMap1(scene, ctx = {}) {
           const lz = -CH_D * 0.5 + iz * (CH_D / SUB_Z);
           const idx = ix * rows + iz;
           pos[idx * 3] = lx; pos[idx * 3 + 1] = 0; pos[idx * 3 + 2] = lz;
-          const roadShade = (Math.abs(ccx + lx) < 18 || Math.abs(ccz + lz) < 18) ? 0.92 : 0.80;
+          const roadShade = (Math.abs(ccx + lx) < 18 || Math.abs(ccz + lz) < 18) ? 0.98 : 0.88;
           col[idx * 3] = roadShade; col[idx * 3 + 1] = roadShade; col[idx * 3 + 2] = roadShade;
           uvs[idx * 2] = (ccx + lx) * 0.14; uvs[idx * 2 + 1] = (ccz + lz) * 0.14;
         }
@@ -844,6 +917,18 @@ export function buildMap1(scene, ctx = {}) {
   // ---------------- Spawns, Supplies & Dust ----------------
   spawnPoints.red.push(new THREE.Vector3(0,0,-214),new THREE.Vector3(-26,0,-212),new THREE.Vector3(26,0,-212),new THREE.Vector3(-62,0,-206),new THREE.Vector3(62,0,-206),new THREE.Vector3(-12,0,-202),new THREE.Vector3(12,0,-202));
   spawnPoints.blue.push(new THREE.Vector3(0,0,214),new THREE.Vector3(-26,0,212),new THREE.Vector3(26,0,212),new THREE.Vector3(-62,0,206),new THREE.Vector3(62,0,206),new THREE.Vector3(-12,0,202),new THREE.Vector3(12,0,202));
+  for (const [team, z, yaw] of [['red', -197, 0], ['blue', 197, Math.PI]]) {
+    for (const [index, x] of [-12, 12].entries()) {
+      tankSpawnPoints.push({
+        id: `${team}-${index + 1}`,
+        team,
+        x,
+        y: heightAt(x, z),
+        z,
+        yaw
+      });
+    }
+  }
   supplyPoints.push(
     { type: 'medkit', pos: new THREE.Vector3(-6, 1.35, -16) }, { type: 'armor', pos: new THREE.Vector3(6, 1.35, 16) },
     { type: 'ammo', pos: new THREE.Vector3(0, 13.05, 0) }, { type: 'medkit', pos: new THREE.Vector3(-81, 2.75, -58) },
@@ -893,9 +978,17 @@ export function buildMap1(scene, ctx = {}) {
       for (let i = localDebris.length - 1; i >= 0; i--) {
         const d = localDebris[i]; d.life -= dt;
         d.vel.y -= 18 * dt; d.mesh.position.addScaledVector(d.vel, dt);
-        d.mesh.rotation.x += 6 * dt; d.mesh.rotation.z += 5 * dt;
+        d.mesh.rotation.x += (d.angular?.x || 6) * dt;
+        d.mesh.rotation.y += (d.angular?.y || 0) * dt;
+        d.mesh.rotation.z += (d.angular?.z || 5) * dt;
         const fl = heightAt(d.mesh.position.x, d.mesh.position.z);
-        if (d.mesh.position.y < fl + 0.14) { d.mesh.position.y = fl + 0.14; d.vel.y *= -0.3; d.vel.x *= 0.68; d.vel.z *= 0.68; }
+        const restingY = Math.max(fl, d.floorY || 0) + (d.support || 0.14);
+        if (d.mesh.position.y < restingY) {
+          d.mesh.position.y = restingY;
+          d.vel.y *= -(d.bounce || 0.3);
+          if (Math.abs(d.vel.y) < 0.45) d.vel.y = 0;
+          d.vel.x *= 0.72; d.vel.z *= 0.72;
+        }
         if (d.life <= 0) { scene.remove(d.mesh); localDebris.splice(i, 1); }
       }
       for (let i = fallingTrees.length - 1; i >= 0; i--) {
@@ -923,34 +1016,135 @@ export function buildMap1(scene, ctx = {}) {
     return Math.max(-3.6, h);
   }
 
+  function createRefinedTerrainGeometry(ch) {
+    const cols = CH_W + 1, rows = CH_D + 1, topCount = cols * rows;
+    const positions = [], colors = [], uvs = [], indices = [], perimeter = [];
+    for (let ix = 0; ix < cols; ix++) {
+      const lx = -CH_W * 0.5 + ix;
+      for (let iz = 0; iz < rows; iz++) {
+        const lz = -CH_D * 0.5 + iz, shade = (Math.abs(ch.userData.cx + lx) < 18 || Math.abs(ch.userData.cz + lz) < 18) ? 0.98 : 0.88;
+        positions.push(lx, 0, lz);
+        colors.push(shade, shade, shade);
+        uvs.push((ch.userData.cx + lx) * 0.14, (ch.userData.cz + lz) * 0.14);
+      }
+    }
+    for (let ix = 0; ix < CH_W; ix++) {
+      for (let iz = 0; iz < CH_D; iz++) {
+        const a = ix * rows + iz, b = (ix + 1) * rows + iz, c = b + 1, d = a + 1;
+        indices.push(a, d, b, b, d, c);
+      }
+    }
+    for (let ix = 0; ix <= CH_W; ix++) perimeter.push(ix * rows);
+    for (let iz = 1; iz <= CH_D; iz++) perimeter.push(CH_W * rows + iz);
+    for (let ix = CH_W - 1; ix >= 0; ix--) perimeter.push(ix * rows + CH_D);
+    for (let iz = CH_D - 1; iz > 0; iz--) perimeter.push(iz);
+
+    const bottomIndices = [];
+    for (const topIndex of perimeter) {
+      const iz = topIndex % rows;
+      const vertex = bottomIndices.length;
+      bottomIndices.push(topCount + vertex);
+      positions.push(positions[topIndex * 3], -4, positions[topIndex * 3 + 2]);
+      colors.push(0.22, 0.17, 0.13);
+      uvs.push(uvs[topIndex * 2], uvs[topIndex * 2 + 1]);
+    }
+    const bottomCenter = positions.length / 3;
+    positions.push(0, -4, 0);
+    colors.push(0.22, 0.17, 0.13);
+    uvs.push(0, 0);
+    for (let i = 0; i < perimeter.length; i++) {
+      const next = (i + 1) % perimeter.length;
+      indices.push(perimeter[i], perimeter[next], bottomIndices[i], perimeter[next], bottomIndices[next], bottomIndices[i]);
+      indices.push(bottomCenter, bottomIndices[next], bottomIndices[i]);
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    ch.userData.terrainTopCount = topCount;
+    return geometry;
+  }
+
+  function updateTerrainChunk(ch) {
+    if (!ch.userData.refined) {
+      const oldGeometry = ch.geometry;
+      ch.geometry = createRefinedTerrainGeometry(ch);
+      oldGeometry.dispose();
+      ch.userData.refined = true;
+    }
+    const pos = ch.geometry.attributes.position, col = ch.geometry.attributes.color;
+    for (let i = 0; i < ch.userData.terrainTopCount; i++) {
+      const wx = pos.getX(i) + ch.userData.cx, wz = pos.getZ(i) + ch.userData.cz;
+      const y = heightAt(wx, wz), shade = (Math.abs(wx) < 18 || Math.abs(wz) < 18) ? 0.98 : 0.88;
+      const scorch = Math.min(1, Math.max(0, -y) / 0.65);
+      pos.setY(i, y);
+      col.setXYZ(i, shade * (1 - scorch) + 0.24 * scorch, shade * (1 - scorch) + 0.18 * scorch, shade * (1 - scorch) + 0.12 * scorch);
+    }
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    ch.geometry.computeVertexNormals();
+    ch.geometry.computeBoundingBox();
+    ch.geometry.computeBoundingSphere();
+  }
+
   function applyExplosion(center, radius = 10, maxDmg = 650) {
-    // 1. ยุบพื้น 128 Chunks เป็นหลุมระเบิด (เฉพาะเมื่อระเบิดอยู่ใกล้พื้นดิน y < 3.5)
-    if (center.y < 3.5) {
-      const cr = Math.min(8.5, radius * 0.62), depth = Math.min(2.2, maxDmg / 320);
+    // Refine only struck chunks so the crater shape matches its collision height.
+    if (center.y < 1.0) {
+      const cr = Math.min(10.5, radius * 0.82), depth = Math.min(2.2, maxDmg / 320);
       craters.push({ x: center.x, z: center.z, r: cr, depth });
       for (const ch of terrainChunks) {
         if (Math.abs(ch.userData.cx - center.x) > CH_W * 0.5 + cr || Math.abs(ch.userData.cz - center.z) > CH_D * 0.5 + cr) continue;
-        const pos = ch.geometry.attributes.position, col = ch.geometry.attributes.color;
-        let dirty = false;
-        const topCount = (SUB_X + 1) * (SUB_Z + 1);
-        for (let i = 0; i < topCount; i++) {
-          const wx = pos.getX(i) + ch.userData.cx, wz = pos.getZ(i) + ch.userData.cz;
-          const d = Math.hypot(wx - center.x, wz - center.z);
-          if (d < cr) {
-            const t = 1 - d / cr;
-            pos.setY(i, Math.max(-3.6, pos.getY(i) - t * t * depth));
-            col.setXYZ(i, 0.22, 0.17, 0.13); // เปลี่ยนเป็นสีดินไหม้ก้นหลุม
-            dirty = true;
-          }
-        }
-        if (dirty) { pos.needsUpdate = true; col.needsUpdate = true; ch.geometry.computeVertexNormals(); }
+        updateTerrainChunk(ch);
       }
       spawnFragments(center, mats.rubbleMats[3], 6, 11);
     }
 
+    for (const structure of structures) {
+      if (structure.destroyed) continue;
+      const dx = Math.max(0, Math.abs(structure.center.x - center.x) - structure.width * 0.5);
+      const dz = Math.max(0, Math.abs(structure.center.z - center.z) - structure.depth * 0.5);
+      const dy = center.y < structure.baseY ? structure.baseY - center.y
+        : center.y > structure.baseY + structure.height ? center.y - structure.baseY - structure.height : 0;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance > radius + 5) continue;
+      structure.hp -= maxDmg * Math.max(0.2, 1 - distance / (radius + 5));
+      if (structure.hp > 0) continue;
+      structure.destroyed = true;
+      scene.traverse(object => {
+        if (object.userData.structureId === structure.id) object.visible = false;
+      });
+      disableBoxes(structure.boxes);
+      for (const nodeIndex of structure.navNodes) {
+        const node = navNodes[nodeIndex];
+        for (const neighborIndex of node.neighbors) {
+          const neighbor = navNodes[neighborIndex];
+          if (neighbor) neighbor.neighbors = neighbor.neighbors.filter(index => index !== nodeIndex);
+        }
+        node.neighbors.length = 0;
+      }
+      for (const ramp of structure.stairRamps) ramp.disabled = true;
+      for (const opening of windowOpenings) if (opening.structureId === structure.id) opening.disabled = true;
+      for (const light of structure.lights) light.visible = false;
+      addRubblePieces(
+        scene, structure.center.x, structure.baseY, structure.center.z,
+        structure.width, structure.depth, Math.min(30, 12 + structure.height),
+        structure.height, center, Math.min(18, maxDmg * 0.02),
+        structure.baseY > 2.2 ? structure.baseY : 0
+      );
+      spawnFragments(
+        new THREE.Vector3(structure.center.x, structure.baseY + structure.height * 0.35, structure.center.z),
+        mats.rubbleMats[0], 16, 8
+      );
+    }
+
     // 2. ทำลายผนังอาคาร / สะพาน / คอนเทนเนอร์ / ซากรถ ตามสัดส่วนแรงระเบิด
     for (const d of destructibles) {
-      if (d.destroyed) continue;
+      if (d.destroyed || d.structure?.destroyed) continue;
       const dist = d.center.distanceTo(center);
       if (dist > radius + 5.0) continue;
       const dmg = maxDmg * Math.max(0.2, 1 - dist / (radius + 5.0));
@@ -958,7 +1152,14 @@ export function buildMap1(scene, ctx = {}) {
       if (d.hp <= 0) {
         d.destroyed = true;
         d.group.visible = false;
-        if (d.ruinedMesh) d.ruinedMesh.visible = true;
+        if (d.ruinedMesh) {
+          d.ruinedMesh.visible = true;
+          if (d.rubbleSpec && !d.ruinedMesh.userData.rubbleAdded) {
+            const rubble = d.rubbleSpec;
+            addRubblePieces(d.ruinedMesh, rubble.x, rubble.y, rubble.z, rubble.width, rubble.depth, rubble.count, 1.6, center, Math.min(8, maxDmg * 0.01), rubble.y);
+            d.ruinedMesh.userData.rubbleAdded = true;
+          }
+        }
         disableBoxes(d.boxes);
         spawnFragments(d.center, d.type === 'wall' ? mats.rubbleMats[0] : mats.rubbleMats[1], 10, 14);
       }
@@ -987,6 +1188,7 @@ export function buildMap1(scene, ctx = {}) {
     mapName: MAP_NAME,
     mapHalf: MAP_HALF,
     dustMesh,
+    skyMaterial: skyMat,
     sunRef,
     hemiRef,
     envTex,
@@ -998,6 +1200,7 @@ export function buildMap1(scene, ctx = {}) {
     windowOpenings,
     spawnPoints,
     supplyPoints,
+    tankSpawnPoints,
     heightAt,
     applyExplosion
   };

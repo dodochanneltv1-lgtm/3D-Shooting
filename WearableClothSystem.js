@@ -7,11 +7,12 @@ const _obbLoc = V3();
 const _midTmp = V3();
 const _midBefore = V3();
 const _midDelta = V3();
+const _windTmp = V3();
 const _toLowerMat = new THREE.Matrix4();
 const _bustWorldTmp = V3();
 const CLOTH_STEP_INTERVAL = 1 / 60;
 
-function beginClothStep(solver, dt, forceStep = false) {
+export function beginClothStep(solver, dt, forceStep = false) {
   if (forceStep) {
     solver._stepAccumulator = 0;
     return dt;
@@ -25,6 +26,56 @@ function beginClothStep(solver, dt, forceStep = false) {
     solver._stepAccumulator = 0;
   }
   return dt;
+}
+
+const clothWind = {
+  enabled: true,
+  strength: 5.5,
+  directionX: 0.24,
+  directionZ: -0.97
+};
+
+const CLOTH_WIND_ROLE_SCALE = {
+  coat: 0.9,
+  skirt: 1.0,
+  pants: 0.22,
+  sleeve: 0.035,
+  bodysuit: 0.035,
+  other: 0.1
+};
+
+export function setClothWind(options = {}) {
+  if (options.enabled !== undefined) {
+    if (typeof options.enabled !== 'boolean') throw new TypeError('Cloth wind enabled must be a boolean.');
+    clothWind.enabled = options.enabled;
+  }
+  if (options.strength !== undefined) {
+    if (!Number.isFinite(options.strength) || options.strength < 0) throw new RangeError('Cloth wind strength must be a finite non-negative number.');
+    clothWind.strength = options.strength;
+  }
+  if (options.directionX !== undefined || options.directionZ !== undefined) {
+    const x = options.directionX === undefined ? clothWind.directionX : options.directionX;
+    const z = options.directionZ === undefined ? clothWind.directionZ : options.directionZ;
+    if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x, z) < 1e-5) {
+      throw new RangeError('Cloth wind direction must be a finite non-zero vector.');
+    }
+    const length = Math.hypot(x, z);
+    clothWind.directionX = x / length;
+    clothWind.directionZ = z / length;
+  }
+}
+
+export function sampleClothWind(time, position, out) {
+  if (!clothWind.enabled || clothWind.strength === 0) return out.set(0, 0, 0);
+  const phase = time * 0.55 + position.x * 0.17 + position.z * 0.11;
+  const gust = 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(phase));
+  const sway = Math.sin(time * 0.22 + position.y * 0.35) * 0.12;
+  const strength = clothWind.strength * gust;
+  return out.set(
+    (clothWind.directionX + sway * clothWind.directionZ) * strength,
+    strength * 0.08,
+    (clothWind.directionZ - sway * clothWind.directionX) * strength
+  );
 }
 
 export const BUST_SQUASH_CENTER = V3(0, -0.008, -0.050);
@@ -95,6 +146,7 @@ export class VerletClothSheet {
     liftScale = 1,
     colorFn = null,
     clothRole = 'other',
+    windScale = null,
     renderOrder = 0
   }) {
     this.anchorBone = anchorBone;
@@ -107,6 +159,7 @@ export class VerletClothSheet {
     this.closedLoop = closedLoop;
     this.root = root;
     this.clothRole = clothRole;
+    this.windScale = windScale ?? CLOTH_WIND_ROLE_SCALE[clothRole] ?? CLOTH_WIND_ROLE_SCALE.other;
     this.baseSkin = skin;
     this.damping = airDrag != null ? clamp((1 - airDrag) * 24, 3.2, 7.0) : clamp(damping, 3.2, 7.0);
     this.flutter = flutter * 0.35;
@@ -470,10 +523,12 @@ export class VerletClothSheet {
         const waveX = Math.sin(this.time * 8.5 + col * 0.75 + row * 0.55) * this.flutter * moveFactor * rowFactor * h * h;
         const waveZ = Math.cos(this.time * 7.2 + col * 0.65 + row * 0.45) * this.flutter * moveFactor * rowFactor * h * h;
         const airLift = moveFactor * rowFactor * 0.4 * this.liftScale * h * h;
+        sampleClothWind(this.time, p, _windTmp);
         o.copy(p);
-        p.x += vx + waveX;
-        p.y += vy + gStep + airLift;
-        p.z += vz + waveZ;
+        const windFactor = this.windScale * rowFactor;
+        p.x += vx + waveX + _windTmp.x * h * h * windFactor;
+        p.y += vy + gStep + airLift + _windTmp.y * h * h * windFactor;
+        p.z += vz + waveZ + _windTmp.z * h * h * windFactor;
       }
       if (this._hasTether && this.tetherScale > 0) {
         const tk = this._tetherK, ts = this.tetherScale;
@@ -558,18 +613,21 @@ export class UnifiedVerletShirt {
     loose = 0.0,
     castShadow = true,
     clothRole = 'bodysuit',
+    windScale = null,
     renderOrder = 1
   }) {
     this.joints = joints;
     this.prof = prof;
     this.root = root;
     this.clothRole = clothRole;
+    this.windScale = windScale ?? (openFront || clothRole === 'coat' ? 0.9 : 0.035);
     this.openFront = openFront;
     this.hasSkirt = hasSkirt;
     this.loose = loose;
     this.skin = openFront ? (0.022 + (hasArmor ? 0.020 : 0) + (hasSkirt ? 0.010 : 0)) : 0.015;
     this.tetherScale = 1.0;
     this.init = false;
+    this.time = Math.random() * 10;
     this._stepAccumulator = 0;
     this._rootInverse = new THREE.Matrix4();
     this._syncLocal = V3();
@@ -1065,6 +1123,7 @@ export class UnifiedVerletShirt {
     const maxS = this.openFront ? 1.32 : 1.45, el = 0.80;
 
     for (let s = 0; s < sub; s++) {
+      this.time = (Number.isFinite(this.time) ? this.time : 0) + h;
       for (let i = 0; i < this.pts.length; i++) {
         if (this.pinned[i]) {
           this.pts[i].copy(this.tgtW[i]);
@@ -1075,8 +1134,11 @@ export class UnifiedVerletShirt {
         let vx = (p.x - o.x) * drag, vy = (p.y - o.y) * drag, vz = (p.z - o.z) * drag;
         const vl = Math.hypot(vx, vy, vz);
         if (vl > 0.08) { const k = 0.08 / vl; vx *= k; vy *= k; vz *= k; }
+        sampleClothWind(this.time, p, _windTmp);
         o.copy(p);
-        p.x += vx; p.y += vy + gStep; p.z += vz;
+        p.x += vx + _windTmp.x * h * h * this.windScale;
+        p.y += vy + gStep + _windTmp.y * h * h * this.windScale;
+        p.z += vz + _windTmp.z * h * h * this.windScale;
       }
       if (this.tetherScale > 0) {
         for (let i = 0; i < this.pts.length; i++) {
@@ -1162,6 +1224,8 @@ export class UnifiedVerletPants {
     this.skin = 0.016 + this.loose * 0.3;
     this.tetherScale = 1.0;
     this.init = false;
+    this.windScale = this.isShort ? 0.07 : 0.22;
+    this.time = Math.random() * 10;
     this._stepAccumulator = 0;
     this._rootInverse = new THREE.Matrix4();
     this._syncLocal = V3();
@@ -1496,6 +1560,7 @@ export class UnifiedVerletPants {
 
     const sub = 3, iters = 6, h = dt / sub, gStep = -9.81 * h * h, drag = Math.exp(-2.8 * h), maxS = 1.55, el = 0.85;
     for (let s = 0; s < sub; s++) {
+      this.time = (Number.isFinite(this.time) ? this.time : 0) + h;
       for (let c = 0; c < this.pinnedCount; c++) {
         this.pts[c].copy(this.tgtW[c]);
         this.old[c].copy(this.tgtW[c]);
@@ -1505,8 +1570,11 @@ export class UnifiedVerletPants {
         let vx = (p.x - o.x) * drag, vy = (p.y - o.y) * drag, vz = (p.z - o.z) * drag;
         const vl = Math.hypot(vx, vy, vz);
         if (vl > 0.08) { const k = 0.08 / vl; vx *= k; vy *= k; vz *= k; }
+        sampleClothWind(this.time, p, _windTmp);
         o.copy(p);
-        p.x += vx; p.y += vy + gStep; p.z += vz;
+        p.x += vx + _windTmp.x * h * h * this.windScale;
+        p.y += vy + gStep + _windTmp.y * h * h * this.windScale;
+        p.z += vz + _windTmp.z * h * h * this.windScale;
       }
       if (this.tetherScale > 0) {
         for (let i = this.pinnedCount; i < this.pts.length; i++) {
@@ -1567,7 +1635,7 @@ export class UnifiedVerletPants {
 }
 
 // ============================================================================
-// 4. Body Collision Data: Spheres + Torso/Hips/Arm/Forearm/Hand OBBs
+// 4. Body Collision Data: Spheres + Torso/Limb OBBs
 // ============================================================================
 export function buildBodyCollisionData(j, prof) {
   const rBot = prof.pelvisW * 0.47;
@@ -1704,6 +1772,43 @@ export function buildBodyCollisionData(j, prof) {
         mat: ha.matrixWorld, invMat: new THREE.Matrix4().copy(ha.matrixWorld).invert()
       }
     );
+  }
+
+  // Leg OBBs keep skirts / pants from piercing the thigh and shin while the animated leg moves.
+  for (const side of ['L', 'R']) {
+    const tag = side === 'L' ? 'legL' : 'legR';
+    const hp = j['hip' + side], kn = j['knee' + side];
+    boxes.push(
+      {
+        tag, isShin: false, bone: hp,
+        center: V3(0, -prof.thighL * 0.50, 0),
+        half: V3(prof.thighR * 1.02, prof.thighL * 0.50, prof.thighR * 1.02),
+        yBias: 99,
+        mat: hp.matrixWorld, invMat: new THREE.Matrix4().copy(hp.matrixWorld).invert()
+      },
+      {
+        tag, isShin: true, bone: kn,
+        center: V3(0, -prof.shinL * 0.50, 0),
+        half: V3(prof.shinR * 1.02, prof.shinL * 0.50, prof.shinR * 1.02),
+        yBias: 99,
+        mat: kn.matrixWorld, invMat: new THREE.Matrix4().copy(kn.matrixWorld).invert()
+      }
+    );
+  }
+
+  // Foot OBBs cover the boot mesh and follow the animated foot bone.
+  for (const side of ['L', 'R']) {
+    const foot = j['foot' + side];
+    if (!foot) continue;
+    boxes.push({
+      tag: 'foot' + side,
+      isFoot: true,
+      bone: foot,
+      center: V3(0, -prof.footH * 0.56, -0.045),
+      half: V3(0.125 * 0.5, prof.footH * 0.56, 0.25 * 0.5),
+      mat: foot.matrixWorld,
+      invMat: new THREE.Matrix4().copy(foot.matrixWorld).invert()
+    });
   }
 
   return { spheres, boxes };

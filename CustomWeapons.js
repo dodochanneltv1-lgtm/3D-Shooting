@@ -9,6 +9,11 @@ const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const smoothstep = (u) => u * u * (3 - 2 * u);
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const addOffset = (base, dx = 0, dy = 0, dz = 0) => [base[0] + dx, base[1] + dy, base[2] + dz];
+const RED_DOT_SIGHT_IDS = new Set(['red-dot', 'red-dot-holo', 'red-dot-microt2', 'red-dot-okp7', 'red-dot-reflex', 'red-dot-aug06']);
+const isRedDotSight = (sightId) => RED_DOT_SIGHT_IDS.has(sightId);
+const expandRedDotSightSupport = (sights) => sights?.flatMap((sightId) =>
+  sightId === 'red-dot' ? [...RED_DOT_SIGHT_IDS].filter((id) => id !== 'red-dot') : [sightId]
+);
 
 function evalKeyframes(p, frames) {
   if (p <= frames[0][0]) return frames[0].slice(1);
@@ -113,7 +118,7 @@ function applyStandardAttachments(group, muzzleVec, mods, sightY, sightZ, attach
   }
 
   const sightId = mods.sight || 'iron';
-  if (sightId === 'red-dot') {
+  if (isRedDotSight(sightId)) {
     const lens = new THREE.Mesh(
       new THREE.PlaneGeometry(0.046, 0.05),
       new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.08, side: THREE.DoubleSide, depthWrite: false })
@@ -1248,7 +1253,11 @@ export function registerCustomWeapons({
     if (def.ammo && AMMO) AMMO[def.gun.ammo] = { ...def.ammo };
     if (def.gun && GUN) GUN[def.id] = { ...def.gun };
     if (def.wclass && WCLASS) WCLASS[def.id] = def.wclass;
-    if (def.attachmentSupport && ATTACHMENT_SUPPORT) ATTACHMENT_SUPPORT[def.id] = { ...def.attachmentSupport };
+    if (def.attachmentSupport && ATTACHMENT_SUPPORT) {
+      const support = { ...def.attachmentSupport };
+      if (support.sights?.includes('red-dot')) support.sights = expandRedDotSightSupport(support.sights);
+      ATTACHMENT_SUPPORT[def.id] = support;
+    }
 
     if (WEAPONS) {
       const entry = { id: def.id, ...def.stats };
@@ -2245,7 +2254,14 @@ export function createWeaponRuntime(config) {
     compensator: ['AUG_Muzzle_02_Compensator.glb', 'AUG_Muzzle_02_Compensator'],
     flashHider: ['AUG_Muzzle_03_FlashHider.glb', 'AUG_Muzzle_03_FlashHider']
   };
-  const augRedDotModel = ['AUG_06_RedDot.glb', 'AUG_RedDot_Root'];
+  const augRedDotModels = {
+    'red-dot-holo': ['RedDot_Holo.glb', 'AUG_RedDot_Holo'],
+    'red-dot-microt2': ['RedDot_MicroT2.glb', 'AUG_RedDot_MicroT2'],
+    'red-dot-okp7': ['RedDot_OKP7.glb', 'AUG_RedDot_OKP7'],
+    'red-dot-reflex': ['RedDot_Reflex.glb', 'AUG_RedDot_Reflex'],
+    'red-dot-aug06': ['AUG_06_RedDot.glb', 'AUG_RedDot_Root']
+  };
+  const defaultRedDotSight = 'red-dot-microt2';
   const augScopeModels = {
     '2x': ['x2.glb', 'AUG_Scope_x02'],
     '3x': ['x3.glb', 'AUG_Scope_x03'],
@@ -2262,26 +2278,24 @@ export function createWeaponRuntime(config) {
     '32x': ['x32.glb', 'AUG_Scope_x32']
   };
   const augScopeModelAliases = {
-    rangefinder: '6x',
-    'v1-4': '2x',
-    'v2-6': '2x',
-    'v3-9': '3x',
-    'v4-12': '4x',
-    'v6-24': '6x',
-    'v8-32': '8x',
-    'smart-x4': '4x',
-    'smart-x6': '6x',
-    'smart-x8': '8x',
-    'smart-x2-6': '4x',
-    'smart-x4-12': '6x',
-    'smart-x3-9': '4x',
-    'smart-x6-24': '8x',
-    'smart-x8-32': '10x',
-    'thermal-x4': '4x'
+    rangefinder: ['rangefinder.glb', 'AUG_Scope_Rangefinder'],
+    'v1-4': ['v1_4.glb', 'AUG_Scope_v1_4'],
+    'v2-6': ['v2_6.glb', 'AUG_Scope_v2_6'],
+    'v3-9': ['v3_9.glb', 'AUG_Scope_v3_9'],
+    'v4-12': ['v4_12.glb', 'AUG_Scope_v4_12'],
+    'v6-24': ['v6_24.glb', 'AUG_Scope_v6_24'],
+    'v8-32': ['v8_32.glb', 'AUG_Scope_v8_32'],
+    'smart-x4': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x6': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x8': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x2-6': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x4-12': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x3-9': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x6-24': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'smart-x8-32': ['smart_x4.glb', 'AUG_Scope_Smart_x04'],
+    'thermal-x4': ['thermal_x4.glb', 'AUG_Scope_Thermal_x04']
   };
-  for (const [sightId, modelId] of Object.entries(augScopeModelAliases)) {
-    augScopeModels[sightId] = augScopeModels[modelId];
-  }
+  Object.assign(augScopeModels, augScopeModelAliases);
   const otherAttachmentModels = {
     grips: {
       vertical: ['Grip_01_Vertical.glb', 'AUG_Grip_01_Vertical'],
@@ -2305,6 +2319,14 @@ export function createWeaponRuntime(config) {
       if (!result && node.name?.endsWith(suffix)) result = node;
     });
     return result;
+  }
+  function cloneAttachmentMaterials(mesh) {
+    if (!mesh?.material) return [];
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const clones = materials.map((material) => material.clone());
+    mesh.material = Array.isArray(mesh.material) ? clones : clones[0];
+    mesh.userData.ownsMaterials = clones;
+    return clones;
   }
   function validateAugAsset(asset, label) {
     let meshCount = 0;
@@ -2371,6 +2393,40 @@ export function createWeaponRuntime(config) {
         host.userData.adsPosition = host.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
         host.userData.adsY = -host.userData.adsPosition.y;
       }
+      const lens = findNamedSuffix(scope, 'Lens_Oc') || findNamedSuffix(scope, 'Lens_Obj');
+      if (lens?.isMesh) {
+        const materials = cloneAttachmentMaterials(lens);
+        const screenMaterials = materials.map((material) => new THREE.MeshBasicMaterial({
+          map: material.map,
+          side: material.side,
+          transparent: true,
+          opacity: 1,
+          depthWrite: false,
+          toneMapped: false
+        }));
+        lens.userData.ownsMaterials.push(...screenMaterials);
+        host.userData.scopeLens = lens;
+        host.userData.scopeLensBaseMaterials = materials;
+        host.userData.scopeLensScreenMaterials = screenMaterials;
+      }
+      const reticle = findNamedSuffix(scope, 'Reticle');
+      if (reticle?.isMesh) {
+        const materials = cloneAttachmentMaterials(reticle);
+        host.userData.scopeReticle = reticle;
+        host.userData.scopeReticleMaterialState = materials.map((material) => ({
+          depthTest: material.depthTest,
+          depthWrite: material.depthWrite
+        }));
+      }
+      const zoomClip = asset.animations.find((clip) => clip.name === 'Anim_Zoom');
+      if (zoomClip) {
+        const mixer = new THREE.AnimationMixer(scope);
+        const action = mixer.clipAction(zoomClip);
+        action.play();
+        action.paused = true;
+        host.userData.scopeZoomMixer = mixer;
+        host.userData.scopeZoomAction = action;
+      }
       host.userData.scopeModel = scope;
       host.userData.scopeStats = scope.userData;
       if (fallback) fallback.visible = false;
@@ -2378,14 +2434,17 @@ export function createWeaponRuntime(config) {
       if (!host.userData.disposed) console.error(`Failed to load scope model "${info[0]}":`, error);
     });
   }
-  function mountRedDotModel(parent, host, isLite, position, rotationY = 0, fallback = null) {
-    loadAugAccessoryAsset(augRedDotModel[0]).then((asset) => {
+  function mountRedDotModel(parent, host, isLite, position, rotationY = 0, fallback = null, sightId = null) {
+    const selectedSight = sightId || (host.userData.weaponId ? attachmentFor(host.userData.weaponId).sight : defaultRedDotSight);
+    const [file, rootName] = augRedDotModels[selectedSight] ? augRedDotModels[selectedSight] : augRedDotModels[defaultRedDotSight];
+    loadAugAccessoryAsset(file, 'Scope').then((asset) => {
       if (host.userData.disposed) return;
-      const optic = cloneAugAttachment(asset, augRedDotModel[1], isLite);
+      const optic = cloneAugAttachment(asset, rootName, isLite);
       optic.position.set(position[0], position[1], position[2]);
       optic.rotation.y = rotationY;
       const reticle = findNamedSuffix(optic, 'RedDot_Reticle');
-      if (reticle?.material) {
+      if (reticle?.isMesh) {
+        cloneAttachmentMaterials(reticle);
         const materials = Array.isArray(reticle.material) ? reticle.material : [reticle.material];
         for (const material of materials) if (material.emissive) material.emissiveIntensity = 20;
       }
@@ -2400,7 +2459,7 @@ export function createWeaponRuntime(config) {
       host.userData.scopeStats = optic.userData;
       if (fallback) fallback.visible = false;
     }).catch((error) => {
-      if (!host.userData.disposed) console.error('Failed to load universal red-dot model:', error);
+      if (!host.userData.disposed) console.error(`Failed to load red-dot model "${file}":`, error);
     });
   }
   const loadAugAccessoryAsset = (file, folder = 'AUG') => {
@@ -2662,8 +2721,9 @@ export function createWeaponRuntime(config) {
         muzzle, flashMesh, augRpm: weapon.rpm || 650
       };
       const stats = ATTACHMENT_SUPPORT[weaponId] ? getWeaponStats(weaponId) : null;
+      const mods = attachmentFor(weaponId);
       const magazineCapacity = Math.floor(Number(stats?.mag) || Number(weapon.mag) || 30);
-      group.userData.adsY = stats?.sightId === 'red-dot' ? -0.1375 : -0.2;
+      group.userData.adsY = isRedDotSight(stats?.sightId) ? -0.1375 : -0.2;
       group.userData.flashMul = stats?.flashMul || 1;
       GA.rig(group, weaponId, weapon, 'ar_aug', isLite);
       const bulletAssetPromise = magazineCapacity === 30 ? loadAugBulletAsset() : Promise.resolve(null);
@@ -2705,7 +2765,6 @@ export function createWeaponRuntime(config) {
         });
         group.add(core);
         group.userData.augCore = core;
-        const mods = attachmentFor(weaponId);
         const ensureSocket = (name, position) => {
           let socket = core.getObjectByName(name);
           if (!socket) {
@@ -2729,6 +2788,23 @@ export function createWeaponRuntime(config) {
         ensureSocket('Socket_Rail_Bottom', [0.09, -0.07, 0]);
         const magazineSocket = ensureSocket('Socket_Magazine', [-0.17, -0.124, 0]);
         ensureSocket('Socket_Chamber', [-0.07, 0, 0]);
+        if (mods.sight === 'iron') {
+          const rearSight = new THREE.Group();
+          rearSight.name = 'Socket_ADS_IronSight';
+          rearSight.position.set(0.0125, 0.08, 0);
+          const aperture = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0025, 6, 24), SHARED_MATS.steel.clone());
+          aperture.rotation.y = Math.PI / 2;
+          rearSight.add(aperture);
+          const frontPost = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.03, 0.006), SHARED_MATS.steel.clone());
+          frontPost.position.set(0.3, 0.065, 0);
+          const frontDot = new THREE.Mesh(new THREE.SphereGeometry(0.003, 6, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+          frontDot.position.set(0.3, 0.08, 0);
+          core.add(rearSight, frontPost, frontDot);
+          core.updateWorldMatrix(true, true);
+          group.updateWorldMatrix(true, true);
+          group.userData.adsPosition = group.worldToLocal(rearSight.getWorldPosition(new THREE.Vector3()));
+          group.userData.adsY = -group.userData.adsPosition.y;
+        }
         ensureSocket('Socket_EjectPort', [-0.17, 0.006, 0.025]);
         const stockSocket = ensureSocket('Socket_Stock', [-0.34, -0.03, 0]);
         if (otherAttachmentModels.grips[mods.grip]) {
@@ -2748,7 +2824,7 @@ export function createWeaponRuntime(config) {
         }).catch((error) => {
           if (!group.userData.disposed) console.error(`Failed to load AUG stock model "${stockId}":`, error);
         });
-        if (stats?.sightId && stats.sightId !== 'iron' && stats.sightId !== 'red-dot' && !augScopeModels[mods.sight]) {
+        if (stats?.sightId && stats.sightId !== 'iron' && !isRedDotSight(stats.sightId) && !augScopeModels[mods.sight]) {
           const optic = new THREE.Group();
           optic.name = 'ProceduralOptic';
           optic.add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.07), new THREE.MeshStandardMaterial({ color: 0x20242a, metalness: 0.75, roughness: 0.35 })));
@@ -2803,54 +2879,18 @@ export function createWeaponRuntime(config) {
             if (!group.userData.disposed) console.error(`Failed to load AUG muzzle model "${mods.muzzle}":`, error);
           });
         }
-        if (mods.sight === 'red-dot') {
-          loadAugAccessoryAsset(augRedDotModel[0]).then((opticAsset) => {
-            if (group.userData.disposed) return;
-            const optic = cloneAugAttachment(opticAsset, augRedDotModel[1], isLite);
-            const reticle = optic.getObjectByName('RedDot_Reticle');
-            if (!reticle?.material) throw new Error('AUG red-dot model is missing RedDot_Reticle.');
-            const materials = Array.isArray(reticle.material) ? reticle.material : [reticle.material];
-            for (const material of materials) {
-              if (material.emissive) material.emissiveIntensity = 20;
-            }
-            const socket = core.getObjectByName('Socket_Rail_Top');
-            if (!socket) throw new Error('AUG core is missing Socket_Rail_Top.');
-            socket.clear();
-            socket.add(optic);
-            const adsSocket = findNamedSuffix(optic, 'Socket_Reticle_Center') || findNamedSuffix(optic, 'Socket_ADS_Camera');
-            if (adsSocket) {
-              group.updateWorldMatrix(true, true);
-              group.userData.adsPosition = group.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
-              group.userData.adsY = -group.userData.adsPosition.y;
-            }
-            const adsFov = Number(optic.userData.ads_fov);
-            group.userData.adsFov = Number.isFinite(adsFov) && adsFov > 0 && adsFov < 180 ? adsFov : null;
-            group.userData.augOptic = optic;
-            group.userData.augOpticStats = optic.userData;
-          }).catch((error) => {
-            if (!group.userData.disposed) console.error('Failed to load AUG red-dot model:', error);
-          });
+        if (isRedDotSight(mods.sight)) {
+          const socket = core.getObjectByName('Socket_Rail_Top');
+          if (!socket) throw new Error('AUG core is missing Socket_Rail_Top.');
+          socket.clear();
+          mountRedDotModel(socket, group, isLite, [0, 0, 0], 0, null, mods.sight);
         }
         const scopeInfo = augScopeModels[mods.sight];
         if (scopeInfo) {
-          loadAugAccessoryAsset(scopeInfo[0], 'Scope').then((scopeAsset) => {
-            if (group.userData.disposed) return;
-            const scope = cloneAugAttachment(scopeAsset, scopeInfo[1], isLite);
-            const socket = core.getObjectByName('Socket_Rail_Top');
-            if (!socket) throw new Error('AUG core is missing Socket_Rail_Top.');
-            socket.clear();
-            socket.add(scope);
-            const adsSocket = findNamedSuffix(scope, 'Socket_ADS_Camera');
-            if (adsSocket) {
-              group.updateWorldMatrix(true, true);
-              group.userData.adsPosition = group.worldToLocal(adsSocket.getWorldPosition(new THREE.Vector3()));
-              group.userData.adsY = -group.userData.adsPosition.y;
-            }
-            group.userData.augOptic = scope;
-            group.userData.augOpticStats = scope.userData;
-          }).catch((error) => {
-            if (!group.userData.disposed) console.error(`Failed to load AUG scope model "${scopeInfo[0]}":`, error);
-          });
+          const socket = core.getObjectByName('Socket_Rail_Top');
+          if (!socket) throw new Error('AUG core is missing Socket_Rail_Top.');
+          socket.clear();
+          mountScopeModel(socket, group, mods.sight, stats, isLite, [0, 0, 0]);
         }
         group.remove(magGroup);
         magazineSocket.add(magGroup);
@@ -3662,7 +3702,7 @@ export function createWeaponRuntime(config) {
       group.userData.boltGroup = boltGroup;
       group.userData.magGroup = magazineGroup;
       group.userData.muzzle = new THREE.Vector3(0, 0.02, -0.3);
-      group.userData.adsY = stats.sightId === 'red-dot' ? -0.1375 : -0.2;
+      group.userData.adsY = isRedDotSight(stats.sightId) ? -0.1375 : -0.2;
       group.userData.flashMul = stats.flashMul || 1;
       group.userData.lastAmmo = capacity;
       group.add(magazineGroup, boltGroup, fallback);
@@ -3722,8 +3762,16 @@ export function createWeaponRuntime(config) {
 
         const sightId = stats.sightId || mods.sight || 'iron';
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (topRail && sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (topRail && isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (topRail && sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
+        else {
+          const ironSight = core.getObjectByName('Socket_ADS_IronSight');
+          if (ironSight) {
+            group.updateWorldMatrix(true, true);
+            group.userData.adsPosition = group.worldToLocal(ironSight.getWorldPosition(new THREE.Vector3()));
+            group.userData.adsY = -group.userData.adsPosition.y;
+          }
+        }
 
         group.updateWorldMatrix(true, true);
         const muzzleFlashSocket = muzzleInfo?.[2] ? muzzleModel?.getObjectByName(muzzleInfo[2]) : null;
@@ -3798,7 +3846,7 @@ export function createWeaponRuntime(config) {
       group.userData.glockMagazineCapacity = capacity;
       group.userData.glockRpm = stats.rpm || weapon.rpm || 600;
       group.userData.muzzle = new THREE.Vector3(0, 0.03, -0.16);
-      group.userData.adsY = stats.sightId === 'red-dot' ? -0.08 : -0.2;
+      group.userData.adsY = isRedDotSight(stats.sightId) ? -0.08 : -0.2;
       group.userData.flashMul = stats.flashMul || 1;
       group.userData.lastAmmo = capacity;
       group.add(magazineGroup, boltGroup, fallback);
@@ -3871,7 +3919,7 @@ export function createWeaponRuntime(config) {
 
         const sightId = stats.sightId || 'iron';
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (topRail && sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (topRail && isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (topRail && sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
         else {
           const ironSight = core.getObjectByName('Socket_ADS_IronSight');
@@ -3950,7 +3998,7 @@ export function createWeaponRuntime(config) {
       group.userData.uspMagazineCapacity = capacity;
       group.userData.uspRpm = stats.rpm || weapon.rpm || 300;
       group.userData.muzzle = new THREE.Vector3(0, 0.035, -0.18);
-      group.userData.adsY = stats.sightId === 'red-dot' ? -0.08 : -0.2;
+      group.userData.adsY = isRedDotSight(stats.sightId) ? -0.08 : -0.2;
       group.userData.flashMul = stats.flashMul || 1;
       group.userData.lastAmmo = capacity;
       group.add(magazineGroup, boltGroup, fallback);
@@ -4024,7 +4072,7 @@ export function createWeaponRuntime(config) {
 
         const sightId = stats.sightId || 'iron';
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (topRail && sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (topRail && isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (topRail && sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
         else {
           const ironSight = core.getObjectByName('Socket_ADS_IronSight');
@@ -4087,7 +4135,7 @@ export function createWeaponRuntime(config) {
       group.userData.magGroup = magazineGroup;
       group.userData.boltGroup = boltGroup;
       group.userData.muzzle = new THREE.Vector3(0, 0.045, -0.5);
-      group.userData.adsY = stats.sightId === 'red-dot' ? -0.1375 : -0.2;
+      group.userData.adsY = isRedDotSight(stats.sightId) ? -0.1375 : -0.2;
       group.userData.flashMul = stats.flashMul || 1;
       group.add(magazineGroup, boltGroup);
 
@@ -4164,7 +4212,7 @@ export function createWeaponRuntime(config) {
           const optic = new THREE.Group();
           const opticMetal = new THREE.MeshStandardMaterial({ color: 0x171b22, metalness: 0.72, roughness: 0.38 });
           const opticGlass = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.09, side: THREE.DoubleSide, depthWrite: false });
-          if (sightId === 'red-dot') {
+          if (isRedDotSight(sightId)) {
             optic.add(
               bm(0.055, 0.012, 0.065, opticMetal, 0, 0.006, 0),
               bm(0.005, 0.045, 0.008, opticMetal, -0.025, 0.03, 0),
@@ -4185,12 +4233,12 @@ export function createWeaponRuntime(config) {
             );
           }
           topRail.add(optic);
-          if (sightId === 'red-dot') {
+          if (isRedDotSight(sightId)) {
             adsSocket = new THREE.Group();
             adsSocket.name = 'Socket_ADS_Camera';
             adsSocket.position.set(0, 0.035, 0);
             optic.add(adsSocket);
-            mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, optic);
+            mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, optic, sightId);
           } else {
             mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0], 0, optic);
           }
@@ -4238,6 +4286,13 @@ export function createWeaponRuntime(config) {
           const adsPosition = adsSocket.getWorldPosition(new THREE.Vector3());
           group.userData.adsPosition = group.worldToLocal(adsPosition);
           group.userData.adsY = -group.userData.adsPosition.y;
+        } else if (sightId === 'iron') {
+          const ironSight = core.getObjectByName('Sight_Rear_GhostRing');
+          if (ironSight) {
+            const adsPosition = ironSight.getWorldPosition(new THREE.Vector3());
+            group.userData.adsPosition = group.worldToLocal(adsPosition);
+            group.userData.adsY = -group.userData.adsPosition.y;
+          }
         }
         const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 }));
         flash.position.copy(group.userData.muzzle);
@@ -4288,7 +4343,7 @@ export function createWeaponRuntime(config) {
         boltGroup,
         muzzle,
         flashMesh,
-        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        adsY: isRedDotSight(stats.sightId) ? -0.1375 : -0.2,
         flashMul: stats.flashMul || 1,
         l115AmmoCapacity: magazineCapacity
       };
@@ -4416,8 +4471,8 @@ export function createWeaponRuntime(config) {
         });
 
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (mods.sight === 'red-dot') {
-          mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(mods.sight)) {
+          mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, mods.sight);
         } else if (mods.sight !== 'iron') {
           mountScopeModel(topRail, group, mods.sight, stats, isLite, [0, 0, 0]);
         }
@@ -4457,7 +4512,7 @@ export function createWeaponRuntime(config) {
         boltGroup,
         flashMesh,
         muzzle,
-        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        adsY: isRedDotSight(stats.sightId) ? -0.1375 : -0.2,
         flashMul: stats.flashMul || 1,
         thmMagazineCapacity: magazineCapacity,
         thmRpm: Number(stats.rpm) || Number(weapon.rpm) || 680,
@@ -4617,7 +4672,7 @@ export function createWeaponRuntime(config) {
         }
 
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (mods.sight === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(mods.sight)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, mods.sight);
         else if (mods.sight !== 'iron') mountScopeModel(topRail, group, mods.sight, stats, isLite, [0, 0, 0]);
         if (otherAttachmentModels.grips[mods.grip]) {
           mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
@@ -4654,7 +4709,7 @@ export function createWeaponRuntime(config) {
         boltGroup,
         flashMesh,
         muzzle: new THREE.Vector3(0, 0.04, -0.5),
-        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        adsY: isRedDotSight(stats.sightId) ? -0.1375 : -0.2,
         flashMul: stats.flashMul || 1,
         vectorMagazineCapacity: magazineCapacity
       };
@@ -4766,7 +4821,7 @@ export function createWeaponRuntime(config) {
         });
 
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (mods.sight === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(mods.sight)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, mods.sight);
         else if (mods.sight !== 'iron') mountScopeModel(topRail, group, mods.sight, stats, isLite, [0, 0, 0]);
         if (otherAttachmentModels.grips[mods.grip]) mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
         if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
@@ -4801,7 +4856,7 @@ export function createWeaponRuntime(config) {
         boltGroup,
         flashMesh,
         muzzle,
-        adsY: sightId === 'red-dot' ? -0.1375 : -0.2,
+        adsY: isRedDotSight(sightId) ? -0.1375 : -0.2,
         flashMul: stats.flashMul || 1,
         mk48MagazineCapacity: magazineCapacity
       };
@@ -4914,7 +4969,7 @@ export function createWeaponRuntime(config) {
         });
 
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
         if (otherAttachmentModels.grips[mods.grip]) mountOtherAttachment(core.getObjectByName('Socket_Rail_Bottom'), group, 'grips', mods.grip, stats, isLite, [0, 0, 0]);
         if (stats.laser) mountOtherAttachment(core.getObjectByName('Socket_Rail_Left'), group, 'lasers', mods.laser, stats, isLite, [0, 0, 0]);
@@ -5091,7 +5146,7 @@ export function createWeaponRuntime(config) {
           if (rearSight) rearSight.rotation.z = THREE.MathUtils.degToRad(88);
         }
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
         else {
           const ironSight = core.getObjectByName('Socket_ADS_IronSight');
@@ -5147,7 +5202,7 @@ export function createWeaponRuntime(config) {
         boltGroup,
         flashMesh,
         muzzle,
-        adsY: sightId === 'red-dot' ? -0.1375 : -0.2,
+        adsY: isRedDotSight(sightId) ? -0.1375 : -0.2,
         flashMul: stats.flashMul || 1,
         ak47MagazineCapacity: magazineCapacity
       };
@@ -5296,7 +5351,7 @@ export function createWeaponRuntime(config) {
         }
 
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
         else {
           const ironSight = core.getObjectByName('Socket_ADS_IronSight');
@@ -5358,14 +5413,14 @@ export function createWeaponRuntime(config) {
       fm.position.set(mzv.x,mzv.y,mzv.z-0.06); fm.visible=false; g.userData.muzzle=mzv; g.add(fm); g.userData.flashMesh=fm;
       g.children.forEach(c=>{if(c!==mag&&c!==bolt&&c.position.y>0.07)c.userData.hideADS=true;});
       const attachmentStats=ATTACHMENT_SUPPORT[wid0]?getWeaponStats(wid0):null,sight=attachmentStats?.sightId||'iron';
-      if(sight==='red-dot'){
+      if(isRedDotSight(sight)){
         const fallback=new THREE.Group();
         const glass=new THREE.MeshBasicMaterial({color:0x9fd8ff,transparent:true,opacity:0.07,side:THREE.DoubleSide,depthWrite:false});
         const lens=new THREE.Mesh(new THREE.PlaneGeometry(0.046,0.05),glass);lens.position.set(0,0.1375,0.02);lens.renderOrder=5;
         const dotM=new THREE.MeshBasicMaterial({color:0xff2a2a,depthTest:false,transparent:true});
         const dot=cm(0.0035,0.0035,0.002,10,dotM,0,0.1375,0.02,Math.PI/2);dot.renderOrder=10;
         const fr=[bm(0.05,0.012,0.07,dk,0,0.1,0.02),bm(0.004,0.055,0.01,dk,-0.026,0.1375,0.02),bm(0.004,0.055,0.01,dk,0.026,0.1375,0.02),bm(0.054,0.004,0.02,dk,0,0.166,0.014)];fallback.add(...fr,lens,dot);g.add(fallback);
-        mountRedDotModel(g,g,lite,[0,0.1,0.02],Math.PI/2,fallback);
+        mountRedDotModel(g,g,lite,[0,0.1,0.02],Math.PI/2,fallback,sight);
       } else if(sight!=='iron'){
         const fallback = new THREE.Group();
         fallback.add(cm(0.055,0.055,0.24,16,dk,0,0.035,0,Math.PI/2),cm(0.046,0.046,0.035,16,st,0,0.035,-0.095,Math.PI/2),cm(0.046,0.046,0.035,16,st,0,0.035,0.155,Math.PI/2));
@@ -5397,7 +5452,7 @@ export function createWeaponRuntime(config) {
         mountOtherAttachment(g,g,'lasers',attachmentMods.laser,attachmentStats,lite,[-0.07,-0.055,mzv.z-0.04],Math.PI/2,fallback);
       }
       GA.rig(g,wid0,w,wid,lite);
-      g.userData.adsY=sight==='red-dot'?-0.1375:-0.2;g.userData.flashMul=attachmentStats?.flashMul||1;
+      g.userData.adsY=isRedDotSight(sight)?-0.1375:-0.2;g.userData.flashMul=attachmentStats?.flashMul||1;
       const cap=ATTACHMENT_SUPPORT[wid0]?.mags;
       const magazine=Number(attachmentFor(wid0).mag);
       if(cap&&cap.includes(magazine)&&mag.children.length)mag.scale.y=Math.max(0.72,Math.min(1.45,magazine/(wid0==='vector_dual'?w.mag/2:w.mag)));
@@ -5631,6 +5686,7 @@ export function createWeaponRuntime(config) {
       const group = new THREE.Group();
       group.add(fallback, magGroup, boltGroup, flashMesh);
       const stats = getWeaponStats(weaponId);
+      const mods = attachmentFor(weaponId);
       const capacity = Math.floor(Number(stats.mag) || Number(weapon.mag) || spec.defaultMag);
       group.userData = {
         weaponId,
@@ -5645,7 +5701,7 @@ export function createWeaponRuntime(config) {
         boltGroup,
         flashMesh,
         muzzle: new THREE.Vector3(0, 0.035, -0.65),
-        adsY: stats.sightId === 'red-dot' ? -0.1375 : -0.2,
+        adsY: isRedDotSight(stats.sightId) ? -0.1375 : -0.2,
         flashMul: stats.flashMul || 1
       };
       GA.rig(group, weaponId, weapon, spec.rig, isLite);
@@ -5659,7 +5715,6 @@ export function createWeaponRuntime(config) {
         group.add(core);
         group.userData.integratedCore = core;
 
-        const mods = attachmentFor(weaponId);
         const support = ATTACHMENT_SUPPORT[weaponId];
         const barrelInfo = support.barrels.includes(mods.barrel) ? parts.barrels[mods.barrel] : null;
         const muzzleInfo = support.muzzles?.includes(mods.muzzle) ? parts.muzzles[mods.muzzle] : null;
@@ -5741,7 +5796,7 @@ export function createWeaponRuntime(config) {
 
         const sightId = support.sights.includes(mods.sight) ? mods.sight : 'iron';
         const topRail = core.getObjectByName('Socket_Rail_Top');
-        if (sightId === 'red-dot') mountRedDotModel(topRail, group, isLite, [0, 0, 0]);
+        if (isRedDotSight(sightId)) mountRedDotModel(topRail, group, isLite, [0, 0, 0], 0, null, sightId);
         else if (sightId !== 'iron') mountScopeModel(topRail, group, sightId, stats, isLite, [0, 0, 0]);
         else {
           const ironSight = core.getObjectByName('Socket_ADS_IronSight');

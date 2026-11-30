@@ -1,21 +1,10 @@
 import * as THREE from 'three';
+import { beginClothStep, sampleClothWind } from './WearableClothSystem.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const _obbLoc = V3(), _midTmp = V3(), _midBefore = V3(), _midDelta = V3();
-const CLOTH_STEP_INTERVAL = 1 / 60;
-
-function beginClothStep(solver, dt) {
-  if (solver.init) {
-    solver._stepAccumulator += dt;
-    if (solver._stepAccumulator < CLOTH_STEP_INTERVAL) return null;
-    dt = solver._stepAccumulator;
-    solver._stepAccumulator = 0;
-  } else {
-    solver._stepAccumulator = 0;
-  }
-  return dt;
-}
+const _windTmp = V3();
 
 export class UnifiedVerletPants {
   constructor({ joints, prof, mat, root, parentGroup, style = 'cargo', baseHex = null, trimHex = 0x0f172a, renderOrder = 2 }) {
@@ -25,6 +14,8 @@ export class UnifiedVerletPants {
     this.loose = (style === 'cargo' || style === 'reinforced') ? 0.015 : style === 'short' ? 0.009 : 0.0;
     this.skin = this.isUnderwear ? 0.011 : 0.016 + this.loose * 0.3;
     this.tetherScale = 1.0; this.init = false;
+    this.windScale = this.isShort ? 0.07 : 0.22;
+    this.time = Math.random() * 10;
     this._stepAccumulator = 0;
     this._rootInverse = new THREE.Matrix4();
     this._syncLocal = V3();
@@ -278,6 +269,7 @@ export class UnifiedVerletPants {
 
     const sub = 3, iters = 6, h = dt / sub, gStep = -9.81 * h * h, drag = Math.exp(-2.8 * h), maxS = 1.55, el = 0.85;
     for (let s = 0; s < sub; s++) {
+      this.time += h;
       for (let c = 0; c < this.pinnedCount; c++) {
         this.pts[c].copy(this.tgtW[c]);
         const pinFl = floorAt(this.pts[c].x, this.pts[c].z) + 0.022;
@@ -288,7 +280,11 @@ export class UnifiedVerletPants {
         const p = this.pts[i], o = this.old[i];
         let vx = (p.x - o.x) * drag, vy = (p.y - o.y) * drag, vz = (p.z - o.z) * drag;
         const vl = Math.hypot(vx, vy, vz); if (vl > 0.08) { const k = 0.08 / vl; vx *= k; vy *= k; vz *= k; }
-        o.copy(p); p.x += vx; p.y += vy + gStep; p.z += vz;
+        sampleClothWind(this.time, p, _windTmp);
+        o.copy(p);
+        p.x += vx + _windTmp.x * h * h * this.windScale;
+        p.y += vy + gStep + _windTmp.y * h * h * this.windScale;
+        p.z += vz + _windTmp.z * h * h * this.windScale;
       }
       if (this.tetherScale > 0) {
         for (let i = this.pinnedCount; i < this.pts.length; i++) {

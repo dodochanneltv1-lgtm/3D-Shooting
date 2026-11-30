@@ -35,6 +35,90 @@ const FALLBACK_SVG =
 const gameIconImg = (slug, alt = '', cls = 'gx-icon') =>
   `<img class="${cls}" src="${ICONIFY_BASE}${slug}.svg?color=%23f1f5f9" alt="${alt}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src='${FALLBACK_SVG}'" />`;
 
+const TACTICAL_MAPS = [
+  {
+    id: 'city_original',
+    name: 'เมืองร้างเดิม',
+    detail: 'ทางแยกกลางเมือง • อาคาร 4 เขต',
+    mark: 'URBAN GRID',
+    svg: `<svg viewBox="0 0 240 126" role="img" aria-label="ผังเมืองร้างเดิม มุมมองด้านบน">
+      <rect width="240" height="126" fill="#101923"/>
+      <path d="M0 42h240M0 84h240M48 0v126M96 0v126M144 0v126M192 0v126" stroke="#30414b" stroke-width="1" stroke-dasharray="2 4"/>
+      <path d="M0 62h240M116 0v126" stroke="#87969a" stroke-width="12" opacity=".8"/>
+      <path d="M0 62h240M116 0v126" stroke="#d3b86e" stroke-width="1.3" stroke-dasharray="5 6" opacity=".8"/>
+      <g fill="#283640" stroke="#71838a" stroke-width="1">
+        <path d="M8 8h29v19H8zM53 8h33v25H53zM128 8h28v18h-28zM166 8h25v28h-25zM203 8h29v20h-29z"/>
+        <path d="M8 40h29v15H8zM56 42h29v14H56zM134 42h25v14h-25zM171 42h27v15h-27zM207 42h25v14h-25z"/>
+        <path d="M8 72h29v16H8zM54 72h30v18H54zM134 72h27v17h-27zM171 72h28v17h-28zM207 72h25v18h-25z"/>
+        <path d="M8 96h29v22H8zM54 99h31v19H54zM130 98h28v20h-28zM169 98h27v20h-27zM204 97h28v21h-28z"/>
+      </g>
+      <rect x="101" y="48" width="30" height="28" rx="3" fill="#43555b" stroke="#e1bd63" stroke-width="1.5"/>
+      <path d="M105 52h22v20h-22z" fill="#26353b" stroke="#809096" stroke-width="1"/>
+      <circle cx="116" cy="62" r="3" fill="#f3bd51"/><circle cx="33" cy="62" r="3" fill="#fb6670"/><circle cx="202" cy="62" r="3" fill="#60a5fa"/>
+      <text x="8" y="11" fill="#9eb1ba" font-size="5">ABANDONED CITY · CENTRAL JUNCTION</text>
+      <text x="218" y="119" fill="#f6ca66" font-size="6">N ↑</text>
+    </svg>`
+  },
+  {
+    id: 'maps_1',
+    name: 'Maps-1 · Abandoned Metropolis',
+    detail: 'ลานกลาง • ตึกแฝด • สะพานและเขตยกระดับ',
+    mark: 'TWIN TOWERS / VIADUCT',
+    svg: `<svg viewBox="0 0 240 126" role="img" aria-label="ผัง Abandoned Metropolis มุมมองด้านบน">
+      <rect width="240" height="126" fill="#111922"/>
+      <path d="M0 63h240M119 0v126" stroke="#33444e" stroke-width="1" stroke-dasharray="3 4"/>
+      <path d="M0 63h240" stroke="#52636a" stroke-width="8"/>
+      <path d="M0 63h240" stroke="#d4b36c" stroke-width="1.2" stroke-dasharray="7 5"/>
+      <path d="M44 0v126M198 0v126" stroke="#817b66" stroke-width="5" opacity=".85"/>
+      <path d="M44 13v100M198 13v100" stroke="#c3a467" stroke-width="1" stroke-dasharray="3 3"/>
+      <g fill="#293640" stroke="#75858b" stroke-width="1">
+        <path d="M8 12h26v17H8zM8 37h26v17H8zM8 72h26v18H8zM8 98h26v17H8z"/>
+        <path d="M53 9h22v20H53zM82 10h25v20H82zM53 91h24v23H53zM82 92h25v22H82z"/>
+        <path d="M133 10h23v18h-23zM163 9h24v20h-24zM133 97h23v17h-23zM163 94h24v20h-24z"/>
+        <path d="M207 10h25v20h-25zM207 38h25v17h-25zM207 73h25v18h-25zM207 99h25v16h-25z"/>
+      </g>
+      <rect x="92" y="48" width="19" height="30" rx="2" fill="#384951" stroke="#e2bb63"/>
+      <rect x="128" y="48" width="19" height="30" rx="2" fill="#384951" stroke="#e2bb63"/>
+      <path d="M109 54h21v5h-21zM109 67h21v5h-21z" fill="#b79a5b" stroke="#e2bb63" stroke-width=".8"/>
+      <path d="M181 30h32M181 96h32" stroke="#a78d5a" stroke-width="3"/>
+      <circle cx="119" cy="63" r="4" fill="#fb6670"/><circle cx="61" cy="63" r="3" fill="#60a5fa"/><circle cx="177" cy="63" r="3" fill="#f3bd51"/>
+      <text x="8" y="11" fill="#9eb1ba" font-size="5">ABANDONED METROPOLIS · SKYBRIDGE</text>
+      <text x="218" y="119" fill="#f6ca66" font-size="6">N ↑</text>
+    </svg>`
+  },
+  {
+    id: 'maps_2',
+    name: 'Maps-2 · Republic of Aurelia',
+    detail: 'นครหลวง • สะพานข้ามแม่น้ำ • ป้อมเรดาร์เหนือ',
+    mark: 'CAPITAL / RIVER / CITADEL',
+    svg: `<svg viewBox="0 0 240 126" role="img" aria-label="ผัง Republic of Aurelia มุมมองด้านบน">
+      <rect width="240" height="126" fill="#101a22"/>
+      <path d="M0 42h240M0 84h240M48 0v126M96 0v126M144 0v126M192 0v126" stroke="#2b3c45" stroke-width="1" stroke-dasharray="2 4"/>
+      <path d="M0 57c35-4 60 6 91 0s57 4 82 0 41-1 67 0v17c-30 4-49 0-75 4s-56-5-81 0-56-4-84 0z" fill="#193c4b" stroke="#477184" stroke-width="1"/>
+      <path d="M111 55v20M196 55v20M40 56v20" stroke="#d1b16a" stroke-width="5"/>
+      <path d="M111 55v20M196 55v20M40 56v20" stroke="#f0d48b" stroke-width="1" stroke-dasharray="2 2"/>
+      <g fill="#293943" stroke="#71828a" stroke-width="1">
+        <path d="M15 81h18v15H15zM42 82h19v17H42zM74 81h18v17H74zM105 82h22v17h-22z"/>
+        <path d="M142 80h20v18h-20zM174 81h19v17h-19zM207 80h19v18h-19z"/>
+        <path d="M20 31h17v16H20zM44 29h18v18H44zM176 30h19v17h-19zM205 28h20v19h-20z"/>
+      </g>
+      <path d="M73 9h94v20l-16 13h-60L73 29z" fill="#40514d" stroke="#c1aa6d"/>
+      <path d="M91 13h58v12l-11 9h-37l-10-9z" fill="#293b3b" stroke="#9eaa83"/>
+      <circle cx="120" cy="20" r="5" fill="#f3bd51"/><path d="M120 15v10M115 20h10" stroke="#fff1c8" stroke-width="1"/>
+      <path d="M14 109h45m6 0h36m8 0h40m7 0h52" stroke="#78827a" stroke-width="2"/>
+      <circle cx="111" cy="65" r="3" fill="#fb6670"/><circle cx="197" cy="65" r="3" fill="#60a5fa"/>
+      <text x="8" y="11" fill="#9eb1ba" font-size="5">REPUBLIC OF AURELIA · NORTH CITADEL</text>
+      <text x="218" y="119" fill="#f6ca66" font-size="6">N ↑</text>
+    </svg>`
+  }
+];
+
+const tacticalMapCards = (selectId) => TACTICAL_MAPS.map((map, index) => `
+  <button class="ux-map-card${index === 0 ? ' selected' : ''}" type="button" data-map-control="${selectId}" data-map="${map.id}" aria-pressed="${index === 0}">
+    ${map.svg}
+    <span class="ux-map-copy"><strong>${map.name}</strong><small>${map.detail}</small><span class="ux-map-tag">${map.mark}</span><span class="ux-map-lock hidden" aria-hidden="true">ล็อกเมื่อเลือก Battle Royale</span></span>
+  </button>`).join('');
+
 const UX_UI_STYLES = String.raw`
     :root {
       --bg-deep: #060911;
@@ -229,6 +313,13 @@ const UX_UI_STYLES = String.raw`
       box-shadow: 0 12px 38px rgba(0, 0, 0, .35); backdrop-filter: blur(10px);
     }
     .lobby-profile-panel .lobby-actions { margin-left: auto; flex-wrap: nowrap; }
+    .lobby-stats-strip { display: flex; align-items: center; gap: 7px; }
+    .lobby-stat {
+      display: flex; flex-direction: column; min-width: 54px; padding: 3px 8px;
+      border-left: 1px solid rgba(148, 163, 184, .22);
+    }
+    .lobby-stat strong { color: #f8fafc; font-size: .86rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .lobby-stat small { margin-top: 3px; color: var(--muted); font-size: .58rem; font-weight: 800; letter-spacing: .08em; }
     .lobby-bag-button {
       position: absolute; top: 50%; right: 18px; transform: translateY(-50%);
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
@@ -239,6 +330,25 @@ const UX_UI_STYLES = String.raw`
     }
     .lobby-bag-button:hover { background: rgba(120, 76, 11, .82); border-color: #fbbf24; }
     .lobby-bag-button i { font-size: 1.65rem; }
+    .lobby-record-button {
+      position: absolute; top: calc(50% - 154px); right: 18px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 6px; width: 90px; min-height: 82px;
+      padding: 8px; border-radius: 14px; color: #fde68a; background: rgba(8, 13, 22, .82);
+      border: 1px solid rgba(245, 158, 11, .48); box-shadow: 0 14px 40px rgba(0, 0, 0, .4);
+      backdrop-filter: blur(10px); font-weight: 800; cursor: pointer;
+    }
+    .lobby-record-button:hover { background: rgba(120, 76, 11, .82); border-color: #fbbf24; }
+    .lobby-record-art {
+      display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%;
+      background: repeating-radial-gradient(circle, #151922 0 2px, #303541 2.5px 3.5px, #10131a 4px 5px);
+      box-shadow: 0 2px 8px #000; animation: lobby-record-spin 8s linear infinite;
+    }
+    .lobby-record-art::after {
+      content: ''; width: 11px; height: 11px; border: 2px solid #fbbf24; border-radius: 50%;
+      background: radial-gradient(circle, #fff4cf 0 1px, #a54b34 1.5px 4px, #151922 4.5px);
+    }
+    @keyframes lobby-record-spin { to { transform: rotate(360deg); } }
+    .lobby-record-button span:last-child { font-size: .76rem; }
     .lobby-loadout-drawer {
       position: absolute; top: 50%; right: 122px; transform: translateY(-50%);
       width: min(520px, calc(100vw - 150px)); max-height: min(82vh, 690px); overflow-y: auto;
@@ -249,9 +359,17 @@ const UX_UI_STYLES = String.raw`
     .lobby-loadout-drawer .section-box { background: transparent; border: 0; padding: 0; box-shadow: none; }
     .lobby-loadout-drawer .loadout-grid { grid-template-columns: 1fr; }
     .lobby-mode-button {
-      position: absolute; right: 18px; bottom: 18px; width: auto; min-width: 190px;
-      box-shadow: 0 12px 34px rgba(0, 0, 0, .4);
+      position: absolute; right: 18px; bottom: 18px; width: auto; min-width: 190px; min-height: 40px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 0 18px;
+      border: 1px solid rgba(255, 232, 161, .76); border-radius: 11px;
+      background: linear-gradient(105deg, #ffc928 0%, #f7a914 56%, #e78308 100%);
+      color: #14110a; font-size: .86rem; font-weight: 900; letter-spacing: .015em;
+      box-shadow: 0 7px 22px rgba(225, 133, 8, .26), 0 4px 12px rgba(0, 0, 0, .3);
+      transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
     }
+    .lobby-mode-button i { font-size: 1rem; }
+    .lobby-mode-button:hover { transform: translateY(-2px); filter: brightness(1.06); box-shadow: 0 10px 26px rgba(225, 133, 8, .34), 0 5px 15px rgba(0, 0, 0, .32); }
+    .lobby-mode-button:active { transform: translateY(0); filter: brightness(.98); }
     .lobby-orbit-hint {
       position: absolute; left: 50%; bottom: 25px; transform: translateX(-50%);
       color: rgba(226, 232, 240, .82); font-size: .75rem; text-shadow: 0 2px 6px #000;
@@ -280,6 +398,19 @@ const UX_UI_STYLES = String.raw`
     .lobby-character-gender { flex: 1; min-height: 42px; gap: 8px; font-size: .8rem; font-weight: 700; }
     .lobby-character-gender span { color: inherit; }
     .lobby-character-choice-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+    .lobby-outfit-color-control {
+      display: flex; align-items: center; gap: 10px; padding: 9px;
+      border: 1px solid rgba(148, 163, 184, .24); border-radius: 10px; background: rgba(15, 23, 42, .62);
+    }
+    .lobby-outfit-color-control input[type="color"] {
+      flex: 0 0 44px; width: 44px; height: 40px; padding: 3px; border: 1px solid rgba(255,255,255,.24);
+      border-radius: 8px; background: #0f172a; cursor: pointer;
+    }
+    .lobby-outfit-color-info { flex: 1; min-width: 0; }
+    .lobby-outfit-color-info strong { display: block; color: #f8fafc; font-size: .75rem; }
+    .lobby-outfit-color-info small { display: block; margin-top: 3px; color: var(--muted); font-size: .65rem; }
+    .lobby-outfit-color-value { color: #fde68a !important; font-family: ui-monospace, monospace; }
+    .lobby-outfit-color-reset { width: auto; flex: 0 0 auto; padding: 6px 9px; font-size: .66rem; }
     .lobby-character-choice { min-height: 48px; gap: 8px; padding: 7px 9px; font-size: .76rem; line-height: 1.25; text-align: left; }
     .lobby-character-choice i { flex: 0 0 auto; color: #94a3b8; font-size: 1rem; }
     .lobby-character-choice span { color: inherit; }
@@ -307,9 +438,59 @@ const UX_UI_STYLES = String.raw`
     .mode-route:hover { transform: translateY(-2px); border-color: rgba(245, 158, 11, .65); }
     .mode-route i { color: #fbbf24; font-size: 1.8rem; }
     .mode-route strong { font-size: 1rem; }
+    .mode-route-detail { color: var(--muted); font-size: .76rem; line-height: 1.45; }
+    .mode-route-badge {
+      margin-top: 3px; padding: 5px 8px; border: 1px solid rgba(245, 158, 11, .24);
+      border-radius: 999px; background: rgba(245, 158, 11, .08); color: #fde68a;
+      font-size: .67rem; font-weight: 800;
+    }
+    .ux-native-select { display: none !important; }
+    .ux-mode-card-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 8px;
+      margin-top: 7px;
+    }
+    .ux-mode-card {
+      min-width: 0; min-height: 112px; padding: 11px; display: grid; grid-template-columns: 35px minmax(0, 1fr);
+      align-content: start; align-items: start; column-gap: 9px; row-gap: 7px; text-align: left;
+      color: #e2e8f0; border: 1px solid rgba(148, 163, 184, .22); border-radius: 11px;
+      background: linear-gradient(145deg, rgba(30, 41, 59, .68), rgba(8, 13, 22, .82));
+      cursor: pointer; transition: border-color .16s ease, transform .16s ease, background .16s ease;
+    }
+    .ux-mode-card:hover { transform: translateY(-2px); border-color: rgba(245, 158, 11, .55); }
+    .ux-mode-card.selected { border-color: rgba(245, 158, 11, .8); background: linear-gradient(145deg, rgba(120, 76, 11, .28), rgba(8, 13, 22, .88)); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, .12); }
+    .ux-mode-card-icon { grid-row: span 2; display: grid; place-items: center; width: 35px; height: 35px; border-radius: 9px; color: #fbbf24; background: rgba(245, 158, 11, .1); font-size: 1.05rem; }
+    .ux-mode-card strong { display: block; color: #f8fafc; font-size: .78rem; line-height: 1.3; }
+    .ux-mode-card small { display: block; margin-top: 4px; color: var(--muted); font-size: .67rem; line-height: 1.4; }
+    .ux-mode-card-players { grid-column: 2; color: #fde68a; font-size: .62rem; font-weight: 800; }
+    .ux-map-picker { grid-column: 1 / -1; margin-top: 4px; }
+    .ux-map-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 7px; }
+    .ux-map-card {
+      min-width: 0; overflow: hidden; padding: 0; text-align: left; color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, .24); border-radius: 11px;
+      background: rgba(8, 13, 22, .8); cursor: pointer;
+      transition: border-color .16s ease, transform .16s ease, opacity .16s ease;
+    }
+    .ux-map-card:hover:not(:disabled) { transform: translateY(-2px); border-color: rgba(245, 158, 11, .6); }
+    .ux-map-card.selected { border-color: #fbbf24; box-shadow: 0 0 0 1px rgba(245, 158, 11, .18); }
+    .ux-map-card:disabled { cursor: not-allowed; opacity: .56; }
+    .ux-map-card svg { display: block; width: 100%; aspect-ratio: 240 / 126; background: #101923; }
+    .ux-map-copy { display: flex; min-height: 90px; flex-direction: column; align-items: flex-start; padding: 9px 10px; }
+    .ux-map-copy strong { color: #f8fafc; font-size: .74rem; line-height: 1.35; }
+    .ux-map-copy small { margin-top: 4px; color: var(--muted); font-size: .64rem; line-height: 1.35; }
+    .ux-map-tag, .ux-map-lock {
+      display: inline-flex; margin-top: auto; padding-top: 8px; color: #cbd5e1;
+      font-size: .57rem; font-weight: 800; letter-spacing: .04em;
+    }
+    .ux-map-lock:not(.hidden) { color: #fca5a5; }
+    .ux-map-lock.selected-lock { color: #fde68a; }
+    .ux-map-lock-note { min-height: 16px; margin: 6px 0 0; color: #fde68a; font-size: .68rem; }
     @media (max-width: 600px) {
       .mode-route-grid { grid-template-columns: 1fr; }
       .mode-route { min-height: 130px; }
+      .ux-mode-card-grid { grid-template-columns: 1fr; }
+      .ux-mode-card { min-height: 92px; }
+      .ux-map-card-grid { grid-template-columns: 1fr; }
+      .ux-map-copy { min-height: 74px; }
     }
 
     .lobby-header {
@@ -503,8 +684,15 @@ const UX_UI_STYLES = String.raw`
       .attachment-grid { max-height: none; }
       .lobby-profile-panel { top: 10px; left: 10px; gap: 7px; padding: 8px; max-width: calc(100vw - 20px); }
       .lobby-profile-panel .lobby-avatar-badge { display: none; }
+      .lobby-profile-panel { flex-wrap: wrap; }
+      .lobby-stats-strip { order: 2; }
+      .lobby-stat { min-width: 45px; padding: 3px 5px; }
+      .lobby-stat strong { font-size: .76rem; }
+      .lobby-stat small { font-size: .52rem; }
       .lobby-profile-panel .lobby-actions .btn { padding: 6px 8px !important; }
       .lobby-bag-button { right: 10px; width: 68px; min-height: 76px; font-size: .73rem; }
+      .lobby-record-button { top: calc(50% - 140px); right: 10px; width: 68px; min-height: 68px; font-size: .7rem; }
+      .lobby-record-art { width: 34px; height: 34px; }
       .lobby-loadout-drawer { right: 88px; width: min(420px, calc(100vw - 100px)); max-height: 76vh; }
       .lobby-mode-button { right: 10px; bottom: 10px; min-width: 0; }
       .lobby-orbit-hint { bottom: 18px; left: 10px; transform: none; max-width: 48vw; }
@@ -669,6 +857,60 @@ const UX_UI_STYLES = String.raw`
       padding: 12px 18px; border-radius: 12px; text-align: right;
       box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6);
     }
+    body.tank-occupied .hud-bottom-right, body.tank-occupied #crosshair { display: none !important; }
+    body.tank-occupied .hud-minimap {
+      display: block !important; top: 14px !important; left: 14px !important; width: 184px !important; height: 184px !important;
+      border: 2px solid rgba(110, 231, 183, .72) !important; border-radius: 50% !important;
+      background: radial-gradient(circle, rgba(7, 24, 28, .96), rgba(3, 10, 15, .98)) !important;
+      box-shadow: 0 0 0 5px rgba(2, 6, 12, .72), 0 0 24px rgba(16, 185, 129, .2), inset 0 0 24px rgba(16, 185, 129, .1) !important;
+    }
+    body.tank-occupied .hud-minimap::after {
+      content: 'TANK RADAR'; top: 7px; color: #a7f3d0; background: rgba(2, 6, 12, .84);
+      border: 1px solid rgba(110, 231, 183, .24); letter-spacing: .12em;
+    }
+    body.tank-occupied #minimap-canvas { width: 100% !important; height: 100% !important; }
+    #tank-monitor-overlay { display: none; position: fixed; inset: 0; z-index: 19; pointer-events: none; }
+    body.tank-occupied #tank-monitor-overlay { display: block; }
+    .tank-monitor-frame {
+      position: absolute; inset: 0; border: 0; border-radius: 0;
+      box-shadow: inset 0 0 0 1px rgba(148, 163, 184, .28);
+    }
+    .tank-monitor-frame::before {
+      content: ''; position: absolute; inset: 0; border: 1px solid rgba(203, 213, 225, .18);
+      background:
+        linear-gradient(180deg, rgba(8, 14, 18, .98), rgba(8, 14, 18, .6) 18px, transparent 34px) top / 100% 36px no-repeat,
+        linear-gradient(0deg, rgba(5, 10, 14, .98), rgba(5, 10, 14, .82) 62%, transparent) bottom / 100% 112px no-repeat,
+        linear-gradient(90deg, rgba(8, 14, 18, .9), transparent 28px) left / 30px 100% no-repeat,
+        linear-gradient(270deg, rgba(8, 14, 18, .9), transparent 28px) right / 30px 100% no-repeat;
+    }
+    .tank-monitor-label {
+      position: absolute; left: 18px; padding: 6px 10px; color: #d1fae5;
+      background: rgba(2, 6, 23, .72); border: 1px solid rgba(110, 231, 183, .28);
+      border-radius: 5px; font: 700 11px/1.2 ui-monospace, monospace; letter-spacing: 1px;
+      text-shadow: 0 0 8px rgba(52, 211, 153, .5);
+    }
+    .tank-monitor-label-top { top: 12px; }
+    .tank-monitor-label-bottom { bottom: 14px; }
+    .tank-monitor-reticle {
+      position: absolute; left: 50%; top: 50%; width: 30px; height: 30px;
+      transform: translate(-50%, -50%); border: 1px solid rgba(167, 243, 208, .72);
+      border-radius: 50%; box-shadow: 0 0 8px rgba(16, 185, 129, .35);
+    }
+    .tank-monitor-reticle::before, .tank-monitor-reticle::after {
+      content: ''; position: absolute; background: rgba(167, 243, 208, .8);
+    }
+    .tank-monitor-reticle::before { left: 14px; top: -7px; width: 1px; height: 42px; }
+    .tank-monitor-reticle::after { top: 14px; left: -7px; width: 42px; height: 1px; }
+    @media (max-width: 600px) {
+      body.tank-occupied .hud-minimap { top: calc(var(--st) + 6px) !important; left: calc(var(--sl) + 8px) !important; width: 132px !important; height: 132px !important; }
+      .tank-monitor-frame::before {
+        background:
+          linear-gradient(180deg, rgba(8, 14, 18, .98), rgba(8, 14, 18, .6) 14px, transparent 26px) top / 100% 28px no-repeat,
+          linear-gradient(0deg, rgba(5, 10, 14, .98), rgba(5, 10, 14, .82) 62%, transparent) bottom / 100% 88px no-repeat,
+          linear-gradient(90deg, rgba(8, 14, 18, .9), transparent 15px) left / 16px 100% no-repeat,
+          linear-gradient(270deg, rgba(8, 14, 18, .9), transparent 15px) right / 16px 100% no-repeat;
+      }
+    }
     .weapon-name-hud { font-size: 1.05rem; font-weight: 800; color: #fde68a; letter-spacing: 0.4px; }
     .hud-coins-row {
       display: inline-flex; align-items: center; gap: 5px;
@@ -802,6 +1044,91 @@ const UX_UI_STYLES = String.raw`
       background: rgba(5, 8, 15, 0.78); backdrop-filter: blur(8px);
       display: flex; align-items: center; justify-content: center; padding: 14px;
     }
+    #music-picker-overlay { z-index: 82; }
+    .music-picker-card {
+      width: min(1180px, 98vw); max-width: 1180px; max-height: 94vh; display: flex;
+      flex-direction: column; overflow: hidden; padding: 16px;
+      background: linear-gradient(145deg, rgba(17, 24, 39, .98), rgba(6, 10, 18, .98));
+    }
+    .music-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .music-picker-head h2 { display: flex; align-items: center; gap: 9px; margin: 0; color: #fde68a; font-size: 1.18rem; }
+    .music-picker-head h2 i { color: #fbbf24; }
+    .music-picker-layout { display: grid; grid-template-columns: minmax(210px, .7fr) minmax(0, 2fr); gap: 14px; min-height: 0; }
+    .music-preview-panel {
+      min-width: 0; padding: 12px; border-radius: 13px; border: 1px solid rgba(148, 163, 184, .24);
+      background: radial-gradient(ellipse at 50% 40%, rgba(52, 71, 91, .68), rgba(8, 13, 22, .96) 76%);
+    }
+    .music-disk-stage {
+      position: relative; height: 235px; overflow: hidden; border-radius: 10px;
+      background: radial-gradient(ellipse at center, rgba(35, 44, 58, .38), rgba(4, 7, 13, .78));
+    }
+    #music-disk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .music-disk-fallback {
+      position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+      transition: opacity .2s;
+    }
+    .music-disk-fallback::before {
+      content: ''; width: min(68%, 190px); aspect-ratio: 1; border-radius: 50%;
+      background: repeating-radial-gradient(circle, #0d1016 0 2px, #343944 2.5px 3.5px, #10131a 4px 5px);
+      border: 1px solid rgba(255,255,255,.2); box-shadow: 0 12px 28px #000;
+    }
+    .music-disk-fallback::after {
+      content: ''; position: absolute; width: 34px; aspect-ratio: 1; border-radius: 50%;
+      background: radial-gradient(circle, #f8e6b4 0 2px, #bc5938 2.5px 13px, #11151d 14px);
+      border: 1px solid rgba(255,255,255,.35);
+    }
+    .music-preview-panel h3 { margin: 12px 0 3px; color: #f8fafc; font-size: 1rem; }
+    .music-preview-panel p { margin: 0; color: #94a3b8; font-size: .75rem; line-height: 1.45; }
+    .music-picker-library { min-width: 0; display: flex; flex-direction: column; }
+    .music-context-tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+    .music-context-tab {
+      flex: 1; min-height: 40px; border: 1px solid rgba(148, 163, 184, .22); border-radius: 9px;
+      background: rgba(255,255,255,.04); color: #cbd5e1; font: inherit; font-weight: 700; cursor: pointer;
+    }
+    .music-context-tab.active { color: #fde68a; border-color: #f59e0b; background: rgba(245,158,11,.14); }
+    .music-track-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 10px;
+      min-height: 0; max-height: min(66vh, 610px); overflow: auto; padding: 2px 4px 4px 0;
+    }
+    .music-track-card {
+      min-width: 0; overflow: hidden; border: 1px solid rgba(148, 163, 184, .2); border-radius: 11px;
+      background: rgba(15, 23, 42, .76); transition: border-color .15s, transform .15s;
+    }
+    .music-track-card.selected { border-color: rgba(52, 211, 153, .72); box-shadow: 0 0 0 1px rgba(52, 211, 153, .12); }
+    .music-track-card:hover { transform: translateY(-2px); border-color: rgba(245, 158, 11, .72); }
+    .music-track-cover { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #111827; }
+    .music-track-info { padding: 8px 9px 9px; }
+    .music-track-title { min-height: 2.3em; margin: 0; color: #f1f5f9; font-size: .79rem; line-height: 1.25; }
+    .music-track-badge { min-height: 17px; margin-top: 3px; color: #6ee7b7; font-size: .66rem; }
+    .music-track-actions { display: flex; gap: 6px; margin-top: 7px; }
+    .music-track-actions .btn { min-height: 33px; padding: 5px 7px; font-size: .7rem; }
+    .music-track-actions .music-preview-btn { flex: 1; width: auto; }
+    .music-track-actions .music-select-btn { width: auto; flex: 1; }
+    .music-picker-status { min-height: 18px; margin: 8px 2px 0; color: #94a3b8; font-size: .72rem; }
+    .music-picker-options {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px;
+      margin-bottom: 9px; padding: 9px; border: 1px solid rgba(148, 163, 184, .18);
+      border-radius: 10px; background: rgba(15, 23, 42, .62);
+    }
+    .music-picker-option { display: flex; min-width: 0; flex-direction: column; gap: 5px; color: #cbd5e1; font-size: .7rem; }
+    .music-picker-option select { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid rgba(148, 163, 184, .28); border-radius: 7px; color: #f8fafc; background: #111827; }
+    .music-picker-option input[type="range"] { width: 100%; margin: 5px 0 0; accent-color: #fbbf24; }
+    .music-picker-option strong { color: #fde68a; }
+    @media (max-width: 820px) {
+      .music-picker-card { max-height: 96vh; padding: 11px; }
+      .music-picker-layout { grid-template-columns: 1fr; gap: 9px; }
+      .music-preview-panel { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 0 10px; padding: 8px; }
+      .music-disk-stage { grid-row: span 2; height: 110px; }
+      .music-preview-panel h3 { margin: 0 0 3px; }
+      .music-track-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); max-height: 50vh; }
+    }
+    @media (max-width: 520px) {
+      .music-picker-head h2 { font-size: .95rem; }
+      .music-track-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 48vh; }
+      .music-track-info { padding: 7px; }
+      .music-track-actions { gap: 4px; }
+      .music-track-actions .btn { padding: 5px 4px; font-size: .66rem; }
+    }
 
     .chip { display: inline-block; margin: 3px; padding: 7px 11px; background: #1e293b; border: 1px solid #475569; border-radius: 6px; cursor: grab; font-size: .85rem; user-select: none; }
     @keyframes dmgup { from { opacity: 1; transform: translate(-50%, 0); } to { opacity: 0; transform: translate(-50%, -48px); } }
@@ -918,6 +1245,13 @@ const UX_UI_STYLES = String.raw`
 
 const UX_UI_MARKUP = String.raw`
   <canvas id="game-canvas"></canvas>
+  <div id="tank-monitor-overlay" aria-hidden="true">
+    <div class="tank-monitor-frame">
+      <div class="tank-monitor-label tank-monitor-label-top">DRIVER DISPLAY • LIVE FEED</div>
+      <div class="tank-monitor-label tank-monitor-label-bottom">FIRE CONTROL • GPS ACTIVE • [F] EXIT</div>
+      <div class="tank-monitor-reticle"></div>
+    </div>
+  </div>
 
   <div id="auth-screen" class="screen">
     <div class="card" style="width: 420px;">
@@ -956,8 +1290,12 @@ const UX_UI_MARKUP = String.raw`
             <div class="lobby-avatar-badge"><i class="ri-shield-star-line"></i></div>
             <div>
               <h2 style="font-size:1.15rem; color:#fde68a;" id="lobby-user-label">Soldier</h2>
-              <small style="color:var(--muted);" id="lobby-stats-label">Kills: 0 | Deaths: 0</small>
             </div>
+          </div>
+          <div class="lobby-stats-strip" id="lobby-stats-label" aria-label="สถิติผู้เล่น">
+            <span class="lobby-stat"><strong id="lobby-stat-kills">0</strong><small>KILLS</small></span>
+            <span class="lobby-stat"><strong id="lobby-stat-deaths">0</strong><small>DEATHS</small></span>
+            <span class="lobby-stat"><strong id="lobby-stat-headshots">0</strong><small>HEADSHOTS</small></span>
           </div>
           <div class="lobby-actions">
             <button class="btn btn-ghost" style="width:auto; padding:7px 12px; font-size:0.8rem;" id="btn-open-character"><i class="ri-user-smile-line"></i> จัดการตัวละคร</button>
@@ -968,6 +1306,9 @@ const UX_UI_MARKUP = String.raw`
 
         <button class="lobby-bag-button" id="btn-toggle-lobby-loadout" type="button" aria-haspopup="dialog" aria-label="เปิดคลังอาวุธ 3D">
           <i class="ri-briefcase-line" aria-hidden="true"></i><span>จัดการอาวุธ</span>
+        </button>
+        <button class="lobby-record-button" id="btn-open-music-picker" type="button" aria-haspopup="dialog" aria-label="เลือกเพลง">
+          <span class="lobby-record-art" aria-hidden="true"></span><span>เลือกเพลง</span>
         </button>
         <aside class="lobby-loadout-drawer hidden" id="lobby-loadout-drawer" aria-label="จัดการอาวุธ">
           <div class="section-box">
@@ -1017,6 +1358,18 @@ const UX_UI_MARKUP = String.raw`
             <button class="lobby-character-gender" type="button" id="character-gender-female" aria-label="หน่วยรบหญิง" title="หน่วยรบหญิง"><i class="ri-women-line"></i><span>หญิง</span></button>
           </div>
           <div class="lobby-character-choice-group">
+            <div class="lobby-character-choice-title"><i class="ri-palette-line"></i><span>สีชุด</span></div>
+            <div class="lobby-outfit-color-control">
+              <input id="character-outfit-color" type="color" value="#dc2626" aria-label="เลือกสีชุด">
+              <div class="lobby-outfit-color-info">
+                <strong>กำหนดสีได้อิสระ</strong>
+                <small>เปลี่ยนสีชุดโดยไม่เปลี่ยนสีผิวและผม</small>
+                <output id="character-outfit-color-value" class="lobby-outfit-color-value">ใช้สีทีม</output>
+              </div>
+              <button class="btn btn-ghost lobby-outfit-color-reset" type="button" id="btn-reset-outfit-color">สีทีม</button>
+            </div>
+          </div>
+          <div class="lobby-character-choice-group">
             <div class="lobby-character-choice-title"><i class="ri-user-smile-line"></i><span>ทรงผม / หมวก</span></div>
             <div id="character-hairstyle-options" class="lobby-character-choice-list"></div>
           </div>
@@ -1052,9 +1405,13 @@ const UX_UI_MARKUP = String.raw`
         <div class="mode-route-grid">
           <button type="button" class="mode-route" id="btn-open-offline-config">
             <i class="ri-robot-2-line"></i><strong>เล่นออฟไลน์</strong>
+            <span class="mode-route-detail">ฝึกซ้อมกับบอท ปรับรูปแบบการแข่งขันและค่าตั้งต้นได้</span>
+            <span class="mode-route-badge">สูงสุด 100 ผู้เล่น</span>
           </button>
           <button type="button" class="mode-route" id="btn-open-online-config">
             <i class="ri-global-line"></i><strong>เล่นออนไลน์</strong>
+            <span class="mode-route-detail">เข้าร่วมห้องที่เปิดอยู่ หรือสร้างห้องเพื่อชวนเพื่อน</span>
+            <span class="mode-route-badge">ทีม / ทุกคน / เอาชีวิตรอด</span>
           </button>
         </div>
       </div>
@@ -1065,7 +1422,16 @@ const UX_UI_MARKUP = String.raw`
           <h2><i class="ri-robot-2-line"></i> ตั้งค่าเกมออฟไลน์</h2>
         </div>
         <div class="section-box">
-          <div class="form-group"><label for="offline-gamemode">รูปแบบการแข่งขัน</label><select id="offline-gamemode"><option value="tdm">Team Deathmatch • เกิดใหม่ได้</option><option value="permadeath">Permadeath • ไม่เกิดใหม่อัตโนมัติ</option><option value="deathmatch">Deathmatch • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select></div>
+          <div class="form-group">
+            <label>รูปแบบการแข่งขัน</label>
+            <div class="ux-mode-card-grid" role="group" aria-label="เลือกรูปแบบการแข่งขันออฟไลน์">
+              <button type="button" class="ux-mode-card selected" data-mode-control="offline-gamemode" data-mode="tdm" aria-pressed="true"><span class="ux-mode-card-icon"><i class="ri-flag-line"></i></span><span><strong>Team Deathmatch</strong><small>สองทีมแย่งคะแนน เกิดใหม่ได้</small></span><span class="ux-mode-card-players">2–100 ผู้เล่น</span></button>
+              <button type="button" class="ux-mode-card" data-mode-control="offline-gamemode" data-mode="permadeath" aria-pressed="false"><span class="ux-mode-card-icon"><i class="ri-shield-line"></i></span><span><strong>Permadeath</strong><small>รอบเดียว ไม่มีเกิดใหม่อัตโนมัติ</small></span><span class="ux-mode-card-players">ทีม vs ทีม</span></button>
+              <button type="button" class="ux-mode-card" data-mode-control="offline-gamemode" data-mode="deathmatch" aria-pressed="false"><span class="ux-mode-card-icon"><i class="ri-crosshair-2-line"></i></span><span><strong>Deathmatch</strong><small>ทุกคนสู้กันเอง แข่ง 12 นาที</small></span><span class="ux-mode-card-players">สูงสุด 50 คน</span></button>
+              <button type="button" class="ux-mode-card" data-mode-control="offline-gamemode" data-mode="battle_royale" aria-pressed="false"><span class="ux-mode-card-icon"><i class="ri-fire-line"></i></span><span><strong>Battle Royale</strong><small>เอาชีวิตรอดจนเป็นคนสุดท้าย</small></span><span class="ux-mode-card-players">สูงสุด 100 คน</span></button>
+            </div>
+            <select id="offline-gamemode" class="ux-native-select" aria-hidden="true" tabindex="-1"><option value="tdm">Team Deathmatch • เกิดใหม่ได้</option><option value="permadeath">Permadeath • ไม่เกิดใหม่อัตโนมัติ</option><option value="deathmatch">Deathmatch • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select>
+          </div>
           <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px;">
             <div class="form-group" style="margin:0;"><label>ความยากบอท</label><select id="offline-diff"><option value="dumb">เอ๋อ (Dumb)</option><option value="easy">ง่าย (Easy)</option><option value="normal">ปกติ (Normal)</option><option value="hard" selected>ยาก (Hard)</option><option value="pro">เท่าผู้เล่น (Pro)</option></select></div>
             <div class="form-group" style="margin:0;"><label>ระบบเลือด</label><select id="offline-health-mode"><option value="bodyparts">บาดเจ็บตามส่วนต่าง ๆ ของร่างกาย</option><option value="single">HP 100% หลอดเดียว</option></select></div>
@@ -1073,7 +1439,20 @@ const UX_UI_MARKUP = String.raw`
             <div class="form-group" style="margin:0;"><label>กระสุนบอท</label><select id="offline-bot-ammo"><option value="limited" selected>จำกัด</option><option value="unlimited">ไม่จำกัด (ยังต้องรีโหลด)</option></select></div>
             <div class="form-group" style="margin:0;"><label>ทีม &amp; เวลา (นาที)</label><div style="display:flex; gap:6px;"><select id="offline-team"><option value="red">ทีมแดง</option><option value="blue">ทีมน้ำเงิน</option></select><input type="number" id="offline-minutes" min="1" max="60" value="5" style="width:72px;" /></div></div>
             <div class="form-group hidden" id="offline-br-team-mode-group" style="margin:0;"><label>รูปแบบทีม Battle Royale</label><select id="offline-br-team-mode"><option value="solo">Solo • เดี่ยว</option><option value="duo">Duo • ทีมละ 2</option><option value="squad" selected>Squad • ทีมละ 4</option></select></div>
-            <div class="form-group" style="margin:0;"><label>แผนที่</label><select id="offline-map"><option value="city_original" selected>เมืองเดิม • เที่ยงวัน</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Republic of Aurelia</option></select></div>
+          </div>
+          <div class="form-group ux-map-picker">
+            <label>เลือกแผนที่</label>
+            <div class="ux-map-card-grid" data-map-card-group="offline-map">${tacticalMapCards('offline-map')}</div>
+            <p class="ux-map-lock-note" id="offline-map-lock-note" aria-live="polite"></p>
+            <select id="offline-map" class="ux-native-select" aria-hidden="true" tabindex="-1"><option value="city_original" selected>เมืองร้างเดิม</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Republic of Aurelia</option></select>
+          </div>
+          <div class="form-group ux-time-picker">
+            <label for="offline-time-of-day">ช่วงเวลาในด่าน (ใช้ได้ทุกแผนที่)</label>
+            <select id="offline-time-of-day">
+              <option value="morning">เช้า • แสงนุ่ม</option>
+              <option value="day" selected>กลางวัน • สว่างชัด</option>
+              <option value="evening">เย็น • แสงทอง</option>
+            </select>
           </div>
           <button class="btn btn-gold" style="width:100%; margin-top:12px;" id="btn-start-offline"><i class="ri-play-fill"></i> เริ่มเกมออฟไลน์</button>
         </div>
@@ -1091,17 +1470,79 @@ const UX_UI_MARKUP = String.raw`
         </div>
         <div class="section-box">
           <div class="section-title"><span class="section-title-label">สร้างห้องออนไลน์</span></div>
-          <div class="form-group"><label for="online-mode">รูปแบบการแข่งขัน</label><select id="online-mode"><option value="tdm">Team Deathmatch</option><option value="deathmatch">Deathmatch • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select></div>
+          <div class="form-group">
+            <label>รูปแบบการแข่งขัน</label>
+            <div class="ux-mode-card-grid" role="group" aria-label="เลือกรูปแบบการแข่งขันออนไลน์">
+              <button type="button" class="ux-mode-card selected" data-mode-control="online-mode" data-mode="tdm" aria-pressed="true"><span class="ux-mode-card-icon"><i class="ri-flag-line"></i></span><span><strong>Team Deathmatch</strong><small>สองทีมแย่งคะแนนและเกิดใหม่ได้</small></span><span class="ux-mode-card-players">2–20 ผู้เล่น</span></button>
+              <button type="button" class="ux-mode-card" data-mode-control="online-mode" data-mode="deathmatch" aria-pressed="false"><span class="ux-mode-card-icon"><i class="ri-crosshair-2-line"></i></span><span><strong>Deathmatch</strong><small>ทุกคนสู้กันเอง แข่ง 12 นาที</small></span><span class="ux-mode-card-players">สูงสุด 50 คน</span></button>
+              <button type="button" class="ux-mode-card" data-mode-control="online-mode" data-mode="battle_royale" aria-pressed="false"><span class="ux-mode-card-icon"><i class="ri-fire-line"></i></span><span><strong>Battle Royale</strong><small>เลือก Solo, Duo หรือ Squad</small></span><span class="ux-mode-card-players">สูงสุด 100 คน</span></button>
+            </div>
+            <select id="online-mode" class="ux-native-select" aria-hidden="true" tabindex="-1"><option value="tdm">Team Deathmatch</option><option value="deathmatch">Deathmatch • 50 คน • 12 นาที</option><option value="battle_royale">Battle Royale • 100 คน</option></select>
+          </div>
           <div class="form-group"><label>ชื่อห้อง / ทีม / เวลา (นาที)</label><div style="display:flex; gap:6px;"><input type="text" id="new-room-name" placeholder="New York" maxlength="24" /><select id="online-team" style="width:118px;"><option value="red">ทีมแดง</option><option value="blue">ทีมน้ำเงิน</option></select><input type="number" id="online-minutes" min="1" max="60" value="5" style="width:70px;" /></div></div>
           <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px;">
             <div class="form-group"><label>ระบบเลือด</label><select id="online-health-mode"><option value="bodyparts">บาดเจ็บตามส่วนต่าง ๆ ของร่างกาย</option><option value="single">HP 100% หลอดเดียว</option></select></div>
             <div class="form-group hidden" id="online-br-team-mode-group"><label>รูปแบบทีม Battle Royale</label><select id="online-br-team-mode"><option value="solo">Solo • เดี่ยว</option><option value="duo">Duo • ทีมละ 2</option><option value="squad" selected>Squad • ทีมละ 4</option></select></div>
             <div class="form-group"><label>กระสุนบอท</label><select id="online-bot-ammo"><option value="limited" selected>จำกัด</option><option value="unlimited">ไม่จำกัด (ยังต้องรีโหลด)</option></select></div>
-            <div class="form-group"><label>แผนที่</label><select id="online-map"><option value="city_original" selected>เมืองเดิม • เที่ยงวัน</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Republic of Aurelia</option></select></div>
             <div class="form-group" id="online-tdm-settings"><label>ขนาดทีม / เป้าคะแนน</label><div style="display:flex; gap:6px;"><select id="online-perteam"><option value="1">1 vs 1</option><option value="2">2 vs 2</option><option value="3">3 vs 3</option><option value="5" selected>5 vs 5</option><option value="10">10 vs 10</option></select><select id="online-score"><option value="25">ถึง 25 คะแนน</option><option value="50" selected>ถึง 50 คะแนน</option><option value="100">ถึง 100 คะแนน</option></select></div></div>
+          </div>
+          <div class="form-group ux-map-picker">
+            <label>เลือกแผนที่</label>
+            <div class="ux-map-card-grid" data-map-card-group="online-map">${tacticalMapCards('online-map')}</div>
+            <p class="ux-map-lock-note" id="online-map-lock-note" aria-live="polite"></p>
+            <select id="online-map" class="ux-native-select" aria-hidden="true" tabindex="-1"><option value="city_original" selected>เมืองร้างเดิม</option><option value="maps_1">Maps-1: Abandoned Metropolis</option><option value="maps_2">Maps-2: Republic of Aurelia</option></select>
+          </div>
+          <div class="form-group ux-time-picker">
+            <label for="online-time-of-day">ช่วงเวลาในด่าน (ใช้ได้ทุกแผนที่)</label>
+            <select id="online-time-of-day">
+              <option value="morning">เช้า • แสงนุ่ม</option>
+              <option value="day" selected>กลางวัน • สว่างชัด</option>
+              <option value="evening">เย็น • แสงทอง</option>
+            </select>
           </div>
           <button class="btn btn-blue" style="width:100%; margin-top:4px;" id="btn-create-room"><i class="ri-add-circle-line"></i> สร้างห้อง &amp; เข้าห้องรอ</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="music-picker-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="music-picker-title">
+    <div class="card music-picker-card">
+      <header class="music-picker-head">
+        <h2 id="music-picker-title"><i class="ri-disc-line" aria-hidden="true"></i> เลือกเพลงประกอบ</h2>
+        <button class="btn btn-ghost" id="btn-close-music-picker" type="button" aria-label="ปิดหน้าเลือกเพลง" style="width:auto;padding:7px 12px;"><i class="ri-close-line"></i> ปิด</button>
+      </header>
+      <div class="music-picker-layout">
+        <aside class="music-preview-panel">
+          <div class="music-disk-stage">
+            <canvas id="music-disk-canvas" aria-label="แผ่นเสียง 3 มิติ"></canvas>
+            <div class="music-disk-fallback" id="music-disk-fallback" aria-hidden="true"></div>
+          </div>
+          <h3 id="music-selected-title">เลือกเพลงที่ต้องการ</h3>
+          <p>เลือกรูปแบบเล่นเพลงและปรับเสียง BGM ได้จากแผงคลังเพลง</p>
+        </aside>
+        <section class="music-picker-library" aria-label="คลังเพลง">
+          <div class="music-context-tabs" role="tablist" aria-label="เลือกหน้า">
+            <button class="music-context-tab active" type="button" data-music-context="lobby" role="tab" aria-selected="true"><i class="ri-home-4-line"></i> เพลงหน้า Lobby</button>
+            <button class="music-context-tab" type="button" data-music-context="battle" role="tab" aria-selected="false"><i class="ri-crosshair-2-line"></i> เพลงหน้า Battle</button>
+          </div>
+          <div class="music-picker-options">
+            <label class="music-picker-option" for="music-playback-mode">
+              <span>รูปแบบการเล่น</span>
+              <select id="music-playback-mode">
+                <option value="repeat">วนเพลงที่เลือก</option>
+                <option value="sequential">เล่นเพลงถัดไปตามลำดับ</option>
+                <option value="shuffle">สุ่มเพลงถัดไป</option>
+              </select>
+            </label>
+            <label class="music-picker-option" for="music-bgm-vol">
+              <span>เสียง BGM: <strong id="music-bgm-value">100%</strong></span>
+              <input type="range" id="music-bgm-vol" min="0" max="100" step="5" value="100" />
+            </label>
+          </div>
+          <div class="music-track-grid" id="music-track-grid" role="tabpanel"></div>
+          <div class="music-picker-status" id="music-picker-status" role="status" aria-live="polite"></div>
+        </section>
       </div>
     </div>
   </div>
@@ -1220,24 +1661,24 @@ const UX_UI_MARKUP = String.raw`
           <div class="section-title"><span class="section-title-label"><i class="ri-sliders-line"></i> กราฟฟิค &amp; การแสดงผล</span></div>
           <div class="gfx-list">
             <div class="gfx-row" data-cat="graphics"><span>เสียง VFX: <b id="val-vfx-vol">100%</b></span><input type="range" id="set-vfx-vol" min="0" max="100" step="5" value="100" /></div>
-            <div class="gfx-row" data-cat="graphics"><span>เสียง BGM: <b id="val-bgm-vol">100%</b></span><input type="range" id="set-bgm-vol" min="0" max="100" step="5" value="100" /></div>
             <div class="gfx-row" data-cat="graphics"><span>แสดงตัวเลข FPS</span><input type="checkbox" id="set-show-fps" checked /></div>
             <div class="gfx-row" data-cat="graphics"><span>โมชั่นเบลอตอนหันกล้อง</span><input type="checkbox" id="set-motion-blur" checked /></div>
-            <div class="gfx-row" data-cat="graphics"><span>ความละเอียดภาพ: <b id="val-res">100%</b></span><input type="range" id="set-res" min="0.5" max="1.5" step="0.1" value="1.0" /></div>
+            <div class="gfx-row" data-cat="graphics"><span>ความละเอียดภาพ: <b id="val-res">82%</b></span><input type="range" id="set-res" min="0.5" max="1.25" step="0.05" value="0.82" /></div>
             <div class="gfx-row" data-cat="mobile"><span>ความคมชัดมือถือ: <b id="val-mobile-sharpness">1.0x</b></span><input type="range" id="set-mobile-sharpness" min="0.5" max="1.5" step="0.1" value="1.0" /></div>
-            <div class="gfx-row" data-cat="graphics"><span>เงา (PCF • 1024)</span><input type="checkbox" id="set-shadows" checked /></div>
-            <div class="gfx-row" data-cat="graphics"><span>ความละเอียดเงา</span><select id="set-shadow-res"><option value="1024" selected>มาตรฐาน (1024)</option></select></div>
+            <div class="gfx-row" data-cat="graphics"><span>เงา (PCF)</span><input type="checkbox" id="set-shadows" checked /></div>
+            <div class="gfx-row" data-cat="graphics"><span>ความละเอียดเงา</span><select id="set-shadow-res"><option value="256">ต่ำสุด (256)</option><option value="512" selected>ต่ำ (512)</option><option value="1024">มาตรฐาน (1024)</option><option value="2048">สูง (2048)</option></select></div>
             <div class="gfx-row" data-cat="graphics"><span>ระยะมองเห็น (Fog): <b id="val-fog">260m</b></span><input type="range" id="set-fog" min="110" max="420" step="10" value="260" /></div>
             <div class="gfx-row" data-cat="graphics"><span>ระยะเห็นโมเดลบอท: <b id="val-bot-model-distance">40m</b></span><input type="range" id="set-bot-model-distance" min="20" max="250" step="10" value="40" /></div>
             <div class="gfx-row" data-cat="graphics"><span>มุมเห็นโมเดลบอท</span><select id="set-bot-view-angle"><option value="front">เฉพาะด้านหน้า</option><option value="partial" selected>มองเห็นบางส่วน</option><option value="all">มองเห็นทั้งหมด</option></select></div>
-            <div class="gfx-row" data-cat="graphics"><span>พรีเซ็ตกราฟฟิค</span><select id="set-preset"><option value="">กำหนดเอง</option><option value="low">ต่ำ</option><option value="mid">กลาง</option><option value="high">สูง</option><option value="ultra">สูงสุด</option></select></div>
+            <div class="gfx-row" data-cat="graphics"><span>คุณภาพเทคเจอร์ชุด</span><select id="set-cloth-texture"><option value="low">ต่ำ</option><option value="mid">กลาง</option><option value="high" selected>สูง</option></select></div>
+            <div class="gfx-row" data-cat="graphics"><span>พรีเซ็ตกราฟฟิค</span><select id="set-preset"><option value="custom">กำหนดเอง</option><option value="lowest">ต่ำสุด</option><option value="low">ต่ำ</option><option value="medium">กลาง</option><option value="high">สูง</option><option value="veryHigh">สูงมาก</option></select></div>
             <div class="gfx-row" data-cat="mobile"><span>FOV: <b id="val-fov">75</b></span><input type="range" id="set-fov" min="60" max="110" step="1" value="75" /></div>
             <div class="gfx-row" data-cat="mobile"><span>แสดงเส้นผม (มุมมองบุคคลที่ 1)</span><input type="checkbox" id="set-first-person-hair" /></div>
             <div class="gfx-row" data-cat="mobile"><span>มุมก้ม/เงยเพิ่ม (บุคคลที่ 1): <b id="val-first-person-tilt">0°</b></span><input type="range" id="set-first-person-tilt" min="-30" max="30" step="1" value="0" /></div>
             <div class="gfx-row" data-cat="mobile"><span>มุมเอียงซ้าย/ขวา (Lean): <b id="val-lean-angle">46°</b></span><input type="range" id="set-lean-angle" min="0" max="50" step="1" value="46" /></div>
             <div class="gfx-row" data-cat="graphics"><span>แสดงเลขดาเมจ</span><input type="checkbox" id="set-dmg" checked /></div>
             <div class="gfx-row" data-cat="graphics"><span>เส้นทางกระสุน (Tracer)</span><input type="checkbox" id="set-tracers" checked /></div>
-            <div class="gfx-row" data-cat="graphics"><span>สี/คอนทราสต์: <b id="val-grade">1.15</b></span><input type="range" id="set-grade" min="0.9" max="1.5" step="0.05" value="1.15" /></div>
+            <div class="gfx-row" data-cat="graphics"><span>ความคมชัด/คอนทราสต์ที่ปรับเอง: <b id="val-grade">1.15</b></span><input type="range" id="set-grade" min="0.9" max="1.5" step="0.05" value="1.15" /></div>
             <div class="gfx-row" data-cat="graphics"><span>Vignette (ขอบมืด)</span><input type="checkbox" id="set-vig" checked /></div>
             <div class="gfx-row" data-cat="mobile"><span>โหมดมือถือ (Touch)</span><input type="checkbox" id="set-mobile" /></div>
             <div class="gfx-row" data-cat="mobile"><span>ช่วยเล็ง (มือถือ)</span><input type="checkbox" id="set-aimassist" checked /></div>
