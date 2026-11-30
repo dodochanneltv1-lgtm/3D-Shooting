@@ -2331,7 +2331,7 @@
       activeMapActions.applyExplosion(pos,radius,maxDmg);
       if(gameMode==='online'&&isHost&&currentRoomId){
         const payload={pos:[Number(pos.x.toFixed(2)),Number(pos.y.toFixed(2)),Number(pos.z.toFixed(2))],radius:Number(radius)||10,maxDmg:Number(maxDmg)||650,ts:Date.now()};
-        sendEv({type:'mapExplosion',...payload});
+        set(push(ref(db,`rooms/${currentRoomId}/events`)),{type:'mapExplosion',...payload,src:currentUser.uid}).catch(()=>{});
         push(ref(db,`rooms/${currentRoomId}/mapExplosions`),payload).catch(()=>{});
       }
     }
